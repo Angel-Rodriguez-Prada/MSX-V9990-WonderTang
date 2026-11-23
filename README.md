@@ -1,118 +1,113 @@
 # MSX-V9990-WonderTANG
 
-> **English.** Yamaha V9990 (GFX9000) for MSX on the **WonderTANG 2.0x** (Tang Nano 20K),
-> with the high-resolution **B5/B6** modes over HDMI and the **MSX text screen** on the same
-> monitor. **Tested on a real MSX2** (Philips NMS 8245), alone and together with other
-> cartridges (SD Mapper, GR8NET). Built on top of tnCart, tnCartWonder and V9990TANG (see
-> *Créditos*). The documentation is in Spanish; the release notes have a short English part.
+English version · **[Versión en español](README.es.md)** (the reference version)
 
-Un cartucho **V9990** (el chip del GFX9000) para MSX, en la **WonderTANG 2.00b/2.02b** (Tang
-Nano 20K). Se pincha en una ranura del MSX y saca la imagen del V9990 por el **HDMI** de la Tang.
+A **V9990** cartridge (the chip of the GFX9000) for MSX, on the **WonderTANG 2.00b/2.02b** (Tang
+Nano 20K). It plugs into an MSX slot and outputs the V9990 picture through the Tang's **HDMI**.
 
-## Qué lleva
+## What it has
 
-- **El V9990 completo** (núcleo tiny9990): modos de patrones P1 y P2, mapa de bits B1-B4, color
-  directo (YJK, YUV, 256 y 32768 colores), PAL, entrelazado, cursores, blitter, interrupciones.
-  Puertos 60h-6Fh, como un GFX9000.
-- **B5 y B6** (640×400 y 640×480), los modos de alta resolución que no tenía el tiny9990. En
-  B5/B6 el HDMI pasa a 640×480 de verdad (pantalla completa).
-- **El texto del MSX por el HDMI** (en la variante «texto»): SCREEN 0 a 40 y 80 columnas sale por
-  el mismo monitor, a pantalla completa mientras el V9990 no enseña nada, o en una ventana encima
-  de su imagen. El cartucho escucha lo que el MSX escribe en su VDP (98h-9Bh) sin tocar el bus.
-  `TEXTO.COM` elige el modo.
-- **Arreglos del núcleo**: en P2, los bytes impares de cada patrón con la paleta B (como el chip);
-  PSET y ADVANCE mueven el «lápiz» al acabar, como el chip (lo midió openMSX en un V9990 real).
+- **The full V9990** (tiny9990 core): pattern modes P1 and P2, bitmap modes B1-B4, direct colour
+  (YJK, YUV, 256 and 32768 colours), PAL, interlace, cursors, blitter, interrupts. Ports 60h-6Fh,
+  like a GFX9000.
+- **B5 and B6** (640×400 and 640×480), the high-resolution modes the tiny9990 did not have. In
+  B5/B6 the HDMI output switches to a real 640×480 (full screen).
+- **The MSX text screen on the HDMI** (in the "texto" variant): SCREEN 0 at 40 and 80 columns comes
+  out on the same monitor, full screen while the V9990 shows nothing, or in a window over its
+  picture. The cartridge listens to what the MSX writes to its own VDP (98h-9Bh), without
+  answering or driving the slot lines. `TEXTO.COM` selects the mode.
+- **Core fixes**: in P2, the odd bytes of each pattern use palette B (as the real chip does); PSET
+  and ADVANCE move the "pen" when they finish, as the real chip does (measured by openMSX on a real
+  V9990).
 
-No lleva memoria, ni Nextor, ni sonido: solo contesta a los puertos del V9990, así que convive
-con otro cartucho (de SD, de memoria, de red).
+It has no memory, no Nextor and no sound: it only answers the V9990 ports, so it works together
+with another cartridge (SD, memory, network).
 
-Todas las variantes salen de este mismo proyecto y comparten el código: cambia la configuración
-(`fpga/config/`) y su script de compilación. Hoy hay dos, **solo el V9990** y **V9990 + texto del
-MSX**. En desarrollo está una tercera, la **V9990 Pro** (extensiones pensadas para un escritorio
-gráfico), que llegará como otra variante del mismo proyecto cuando esté probada.
+All variants come from this same project and share the code: what changes is the configuration
+(`fpga/config/`) and its build script. Today there are two, **V9990 only** and **V9990 + MSX
+text**. A third one is in development, the **V9990 Pro** (extensions aimed at a graphical
+desktop), which will arrive as another variant of this same project once it has been tested.
 
-## Estado (23-11-2026)
+## Status (2026-11-23)
 
-Los ficheros para grabar están en las **Releases** de GitHub, una por versión. Qué cambia en cada
-una, en [`CHANGELOG.md`](CHANGELOG.md); su guía (qué grabar, qué esperar, qué se ha probado), en
-[`versiones/`](versiones/).
+The files to flash are in the GitHub **Releases**, one per version. What changes in each one, in
+[`CHANGELOG.md`](CHANGELOG.md) (Spanish); its guide (what to flash, what to expect, what has been
+tested), in [`versiones/`](versiones/).
 
-| Variante | Fichero de la *release* | Probado en la placa |
+| Variant | Release file | Tested on the board |
 |---|---|---|
-| **V9990 + texto del MSX por el HDMI, 0.4** | `msx-v9990-wondertang_texto_0.4.fs` | **Sí**: texto por el HDMI (automático, ventana y apagado), B1-B4, B5/B6, P2 con dos paletas, PSET/ADVANCE, con el SD Mapper |
-| **Solo el V9990, 0.3** | `msx-v9990-wondertang_solo_0.3.fs` | **Sí**: B5/B6, un juego del GFX9000, ARdesk 1.1, con el SD Mapper y con la GR8NET, más de 20 minutos encendido |
-| Solo el V9990, 0.4 | — | aún no: pasa las simulaciones, pero ninguna compilación llega todavía a los 109 MHz que pide la comprobación de tiempos |
+| **V9990 + MSX text on the HDMI, 0.4** | `msx-v9990-wondertang_texto_0.4.fs` | **Yes**: text on the HDMI (automatic, window and off), B1-B4, B5/B6, P2 with two palettes, PSET/ADVANCE, with an SD Mapper |
+| **V9990 only, 0.3** | `msx-v9990-wondertang_solo_0.3.fs` | **Yes**: B5/B6, a GFX9000 game, ARdesk 1.1, with an SD Mapper and with a GR8NET, more than 20 minutes on |
+| V9990 only, 0.4 | — | not yet: it passes the simulations, but no build reaches yet the 109 MHz required by the timing check |
 
-Probado en un **Philips NMS 8245** (MSX2) con la Tang en la ranura de atrás y el otro cartucho en
-la de arriba. Límites conocidos: en B2 y B4 (240 líneas, sin borde) el monitor puede recortar los
-lados y se pierden las dos últimas líneas de abajo; pensado para 3,58 MHz (con turbo no se ha
-probado).
+Tested on a **Philips NMS 8245** (MSX2) with the Tang in the rear slot and the other cartridge in
+the top one. Known limits: in B2 and B4 (240 lines, no border) the monitor may crop the sides and
+the last two lines at the bottom are lost; designed for 3.58 MHz (not tested with turbo).
 
-## Grabar
+## Flashing
 
-Con el MSX apagado y la Tang conectada solo por USB, en **Gowin Programmer**: Scan Device
-(GW2AR-18C; si no la reconoce, S1 pulsado al conectar el USB) → Operation: **External Flash Mode**,
-**exFlash Erase,Program thru GAO-Bridge**, el `.fs`, Generic Flash, dirección **0x000000** →
-Program/Configure. Más detalles y la lista de pruebas en el `LEEME.md` de la *release*.
+With the MSX switched off and the Tang connected by USB only, in **Gowin Programmer**: Scan Device
+(GW2AR-18C; if it is not detected, keep S1 pressed while plugging the USB) → Operation: **External
+Flash Mode**, **exFlash Erase,Program thru GAO-Bridge**, the `.fs`, Generic Flash, address
+**0x000000** → Program/Configure. More details and the test list in the release notes.
 
-Programas de prueba para el MSX (en la *release*, y sus fuentes en [`msx/`](msx/)):
+Test programs for the MSX (in the release, and their sources in [`msx/`](msx/)):
 
-| Programa | Qué hace |
+| Program | What it does |
 |---|---|
-| `B6TEST.COM` (o `B6TEST.BAS` + `B6BAS.BIN` desde BASIC) | B6 a 16 y 4 colores y B5: marco, barras, rejilla y damero |
-| `V9TEST.COM` (o `V9TEST.BAS` + `V9BAS.BIN`) | B1-B4, P2 con dos paletas y PSET/ADVANCE encadenados |
-| `TEXTO.COM` | modo del texto por el HDMI: `TEXTO 0` apagado, `1 x y` ventana, `2` siempre, `3` automático |
+| `B6TEST.COM` (or `B6TEST.BAS` + `B6BAS.BIN` from BASIC) | B6 at 16 and 4 colours and B5: frame, bars, grid and checkerboard |
+| `V9TEST.COM` (or `V9TEST.BAS` + `V9BAS.BIN`) | B1-B4, P2 with two palettes and chained PSET/ADVANCE |
+| `TEXTO.COM` | text mode on the HDMI: `TEXTO 0` off, `1 x y` window, `2` always, `3` automatic |
 
-## Compilar
+## Building
 
-Hace falta el IDE de Gowin (probado con la 1.9.11 Education). Desde `fpga/`:
+You need the Gowin IDE (tested with 1.9.11 Education). From `fpga/`:
 
 ```
-gw_sh build_v9990_xtal_b.tcl          # solo el V9990, con B5/B6 (salida B)
-gw_sh build_v9990_texto_xtal_b.tcl    # el mismo con el texto del MSX por el HDMI
+gw_sh build_v9990_xtal_b.tcl          # V9990 only, with B5/B6 (output B)
+gw_sh build_v9990_texto_xtal_b.tcl    # the same with the MSX text on the HDMI
 ```
 
-Salen en `fpga/impl/pnr/`. La comprobación de tiempos que tiene que pasar cada build es
-`tools/check_build.py` (ver [`docs/VERIFICATION.md`](docs/VERIFICATION.md)). La colocación de
-Gowin cambia con cualquier cambio del RTL y la frecuencia queda justa: si una build no pasa, hay
-que probar otras opciones de `-place_option` / `-route_option` (los informes de la 0.4 están en
-`fpga/reports/v9990_0.4/`). `gw_sh` no abre rutas de más de 260 caracteres: clona en una ruta corta.
-Los programas del MSX se compilan con [sjasmplus](https://github.com/z00m128/sjasmplus).
+The results go to `fpga/impl/pnr/`. The timing check every build must pass is
+`tools/check_build.py` (see [`docs/VERIFICATION.md`](docs/VERIFICATION.md), Spanish). Gowin's
+placement changes with any RTL change and the frequency margin is tight: if a build does not pass,
+try other `-place_option` / `-route_option` values (the 0.4 reports are in
+`fpga/reports/v9990_0.4/`). `gw_sh` cannot open paths longer than 260 characters: clone into a
+short path. The MSX programs are built with [sjasmplus](https://github.com/z00m128/sjasmplus).
 
-Las configuraciones con MegaRAM de V9990TANG siguen en el código, sin cambios y sin probar en
-placa. Las de Nextor no se incluyen (ver [`UPSTREAM.md`](UPSTREAM.md)).
+V9990TANG's MegaRAM configurations are still in the code, unchanged and not tested on a board. The
+Nextor ones are not included (see [`UPSTREAM.md`](UPSTREAM.md), Spanish).
 
-## Documentación
+## Documentation
 
-Heredada de V9990TANG y ampliada:
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (bloques, relojes, `.sdc`),
-[`docs/WONDERTANG.md`](docs/WONDERTANG.md) (la placa, pines, LED),
-[`docs/VERIFICATION.md`](docs/VERIFICATION.md) (puerta de cada build y bancos de simulación),
-[`docs/notas/`](docs/notas/README.md) (una nota por área) y
+Inherited from V9990TANG and extended, in Spanish:
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (blocks, clocks, `.sdc`),
+[`docs/WONDERTANG.md`](docs/WONDERTANG.md) (the board, pins, LED),
+[`docs/VERIFICATION.md`](docs/VERIFICATION.md) (build gate and simulation testbenches),
+[`docs/notas/`](docs/notas/README.md) (one note per area) and
 [`docs/changelog.md`](docs/changelog.md).
 
-## Créditos
+## Credits
 
-Este proyecto se apoya en el trabajo de otros, en este orden:
+This project builds on the work of others, in this order:
 
-1. **[tnCart](https://github.com/buppu3/tnCart)**, de **Shinobu Hashimoto (buppu3)**: el cartucho
-   para la Tang Nano 20K y el núcleo **tiny9990**, el V9990 en FPGA.
-2. **[tnCartWonder](https://github.com/herraa1/tnCartWonder)**, de **Albert Herranz (herraa1)**: la
-   adaptación de tnCart a la WonderTANG 2.00b/2.02b (pines, relojes, bus, SDRAM, HDMI).
-3. **[V9990TANG](https://github.com/Papipapito/V9990TANG)**, de **Papipapito**: el cartucho «solo
-   V9990» para la WonderTANG, con el bus del slot reforzado, PAL, refresco de la SDRAM, la puerta
-   de tiempos y los bancos de simulación; con arreglos del núcleo tomados del **MSXimus Z**.
-4. **Este proyecto**, de **Angel Rodríguez Prada**: B5/B6 y la salida a 640×480, el texto del MSX
-   por el HDMI, los arreglos de P2 y PSET/ADVANCE, los programas de prueba y las pruebas en un MSX
-   real.
+1. **[tnCart](https://github.com/buppu3/tnCart)**, by **Shinobu Hashimoto (buppu3)**: the cartridge
+   for the Tang Nano 20K and the **tiny9990** core, the V9990 in FPGA.
+2. **[tnCartWonder](https://github.com/herraa1/tnCartWonder)**, by **Albert Herranz (herraa1)**: the
+   port of tnCart to the WonderTANG 2.00b/2.02b (pins, clocks, bus, SDRAM, HDMI).
+3. **[V9990TANG](https://github.com/Papipapito/V9990TANG)**, by **Papipapito**: the "V9990 only"
+   cartridge for the WonderTANG, with a hardened slot bus, PAL, SDRAM refresh, the timing gate and
+   the simulation testbenches; with core fixes taken from the **MSXimus Z**.
+4. **This project**, by **Angel Rodríguez Prada**: B5/B6 and the 640×480 output, the MSX text on the
+   HDMI, the P2 and PSET/ADVANCE fixes, the test programs and the tests on a real MSX.
 
-Referencias usadas: [openMSX](https://github.com/openMSX/openMSX) (su emulación del V9990) y el
-[V9990 de rampa069](https://github.com/rampa069/v9990) (VHDL), además del *V9990 Application
-Manual* de Yamaha.
+References used: [openMSX](https://github.com/openMSX/openMSX) (its V9990 emulation) and
+[rampa069's V9990](https://github.com/rampa069/v9990) (VHDL), plus Yamaha's *V9990 Application
+Manual*.
 
-## Licencia
+## License
 
-BSD 3-Clause (ver [`LICENSE`](LICENSE)), con los avisos de Shinobu Hashimoto, Albert Herranz,
-Papipapito y Angel Rodríguez Prada. Excepciones (detalladas en `LICENSE`): el IP DVI_TX cifrado de
-Gowin en `fpga/src/board/rev1/dvi_tx/` y los informes generados por las herramientas de Gowin en
+BSD 3-Clause (see [`LICENSE`](LICENSE)), with the notices of Shinobu Hashimoto, Albert Herranz,
+Papipapito and Angel Rodríguez Prada. Exceptions (detailed in `LICENSE`): Gowin's encrypted DVI_TX
+IP in `fpga/src/board/rev1/dvi_tx/` and the reports generated by the Gowin tools in
 `fpga/reports/`.

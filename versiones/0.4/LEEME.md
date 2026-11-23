@@ -1,11 +1,6 @@
 # MSX-V9990-WonderTANG 0.4
 
-**English.** Yamaha V9990 (GFX9000) for MSX on the WonderTANG 2.0x (Tang Nano 20K). Flash one
-`.fs` with Gowin Programmer (External Flash Mode, exFlash Erase,Program thru GAO-Bridge, address
-0x000000), with the MSX switched off. `msx-v9990-wondertang_texto_0.4.fs` adds the MSX text screen
-(SCREEN 0) on the HDMI output; `msx-v9990-wondertang_solo_0.3.fs` is the V9990 alone. Both were
-tested on a Philips NMS 8245 (MSX2). Test programs: `B6TEST`, `V9TEST`, `TEXTO` (MSX-DOS/Nextor,
-or the `.BAS` loaders from BASIC).
+**[English version](README.md)** · Versión en español (la de referencia)
 
 ## Ficheros
 
