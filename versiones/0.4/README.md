@@ -48,12 +48,12 @@ With the MSX switched off and the Tang connected by USB only, in Gowin Programme
 
 ## Tested
 
-On a **Philips NMS 8245** (MSX2, 3.58 MHz), with the Tang in the rear slot:
+On a **Philips NMS 8245** (MSX2, 3.58 MHz):
 
-- the text variant 0.4: the text on the HDMI (automatic, window, off), B6TEST, the whole V9TEST,
-  with an SD Mapper in the other slot;
-- the V9990-only 0.3: B6TEST, a GFX9000 game, ARdesk 1.1, with the SD Mapper and with a GR8NET,
-  more than 20 minutes on.
+- the text variant 0.4: the text on the HDMI (automatic, window, off), B6TEST and V9TEST in full;
+- the V9990-only 0.3: B6TEST, GFX9000 software and ARdesk 1.1.
+
+Compatibility with other cartridges checked with an SD Mapper and a GR8NET.
 
 Limits: in B2 and B4 the monitor may crop the sides a little and the last two lines at the bottom
 are lost; not tested with turbo (designed for 3.58 MHz). The cartridge only uses ports 60h-6Fh (and

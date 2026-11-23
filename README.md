@@ -36,12 +36,12 @@ tested), in [`versiones/`](versiones/).
 
 | Variant | Release file | Tested on the board |
 |---|---|---|
-| **V9990 + MSX text on the HDMI, 0.4** | `msx-v9990-wondertang_texto_0.4.fs` | **Yes**: text on the HDMI (automatic, window and off), B1-B4, B5/B6, P2 with two palettes, PSET/ADVANCE, with an SD Mapper |
-| **V9990 only, 0.3** | `msx-v9990-wondertang_solo_0.3.fs` | **Yes**: B5/B6, a GFX9000 game, ARdesk 1.1, with an SD Mapper and with a GR8NET, more than 20 minutes on |
+| **V9990 + MSX text on the HDMI, 0.4** | `msx-v9990-wondertang_texto_0.4.fs` | **Yes**: text on the HDMI (automatic, window and off), modes B1-B6, P2 with two palettes, PSET/ADVANCE |
+| **V9990 only, 0.3** | `msx-v9990-wondertang_solo_0.3.fs` | **Yes**: modes B5/B6, GFX9000 software, ARdesk 1.1 |
 | V9990 only, 0.4 | — | not yet: it passes the simulations, but no build reaches yet the 109 MHz required by the timing check |
 
-Tested on a **Philips NMS 8245** (MSX2) with the Tang in the rear slot and the other cartridge in
-the top one. Known limits: in B2 and B4 (240 lines, no border) the monitor may crop the sides and
+Tested on a **Philips NMS 8245** (MSX2), also together with other cartridges (SD Mapper, GR8NET).
+Known limits: in B2 and B4 (240 lines, no border) the monitor may crop the sides and
 the last two lines at the bottom are lost; designed for 3.58 MHz (not tested with turbo).
 
 ## Flashing

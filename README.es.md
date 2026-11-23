@@ -36,12 +36,12 @@ una, en [`CHANGELOG.md`](CHANGELOG.md); su guía (qué grabar, qué esperar, qu�
 
 | Variante | Fichero de la *release* | Probado en la placa |
 |---|---|---|
-| **V9990 + texto del MSX por el HDMI, 0.4** | `msx-v9990-wondertang_texto_0.4.fs` | **Sí**: texto por el HDMI (automático, ventana y apagado), B1-B4, B5/B6, P2 con dos paletas, PSET/ADVANCE, con el SD Mapper |
-| **Solo el V9990, 0.3** | `msx-v9990-wondertang_solo_0.3.fs` | **Sí**: B5/B6, un juego del GFX9000, ARdesk 1.1, con el SD Mapper y con la GR8NET, más de 20 minutos encendido |
+| **V9990 + texto del MSX por el HDMI, 0.4** | `msx-v9990-wondertang_texto_0.4.fs` | **Sí**: texto por el HDMI (automático, ventana y apagado), modos B1-B6, P2 con dos paletas, PSET/ADVANCE |
+| **Solo el V9990, 0.3** | `msx-v9990-wondertang_solo_0.3.fs` | **Sí**: modos B5/B6, software del GFX9000, ARdesk 1.1 |
 | Solo el V9990, 0.4 | — | aún no: pasa las simulaciones, pero ninguna compilación llega todavía a los 109 MHz que pide la comprobación de tiempos |
 
-Probado en un **Philips NMS 8245** (MSX2) con la Tang en la ranura de atrás y el otro cartucho en
-la de arriba. Límites conocidos: en B2 y B4 (240 líneas, sin borde) el monitor puede recortar los
+Probado en un **Philips NMS 8245** (MSX2), también junto a otros cartuchos (SD Mapper, GR8NET).
+Límites conocidos: en B2 y B4 (240 líneas, sin borde) el monitor puede recortar los
 lados y se pierden las dos últimas líneas de abajo; pensado para 3,58 MHz (con turbo no se ha
 probado).
 

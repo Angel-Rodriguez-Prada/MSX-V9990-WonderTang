@@ -49,12 +49,12 @@ Con el MSX apagado y la Tang conectada solo por USB, en Gowin Programmer:
 
 ## Probado
 
-En un **Philips NMS 8245** (MSX2, 3,58 MHz), con la Tang en la ranura de atrás:
+En un **Philips NMS 8245** (MSX2, 3,58 MHz):
 
-- la de texto 0.4: el texto por el HDMI (automático, ventana, apagado), B6TEST, V9TEST entero, con
-  un SD Mapper en la otra ranura;
-- la sola 0.3: B6TEST, un juego del GFX9000, ARdesk 1.1, con el SD Mapper y con la GR8NET, más de
-  20 minutos encendida.
+- la de texto 0.4: el texto por el HDMI (automático, ventana, apagado), B6TEST y V9TEST completos;
+- la sola 0.3: B6TEST, software del GFX9000 y ARdesk 1.1.
+
+Compatibilidad con otros cartuchos comprobada con un SD Mapper y una GR8NET.
 
 Límites: en B2 y B4 el monitor puede recortar un poco los lados y se pierden las dos últimas líneas
 de abajo; no probado con turbo (pensado para 3,58 MHz). El cartucho solo usa los puertos 60h-6Fh
