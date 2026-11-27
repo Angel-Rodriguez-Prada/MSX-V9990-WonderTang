@@ -8,7 +8,7 @@ Nano 20K). Se pincha en una ranura del MSX y saca la imagen del V9990 por el **H
 ## Por qué existe
 
 Este proyecto nace de una necesidad concreta: buscar una **tarjeta con más resolución para
-ARdesk**, el escritorio gráfico para MSX2. Un escritorio con ventanas, menús y letras pide más
+ARdesk**, el escritorio gráfico para MSX2 ([www.msxclub.es](https://www.msxclub.es)). Un escritorio con ventanas, menús y letras pide más
 puntos de los que da el VDP del MSX2, y el V9990 tiene los modos **B5 y B6** (640×400 y 640×480),
 justo los que hacen falta.
 
@@ -157,7 +157,7 @@ Este proyecto se apoya en el trabajo de otros, en este orden:
 3. **[V9990TANG](https://github.com/Papipapito/V9990TANG)**, de **Papipapito**: el cartucho «solo
    V9990» para la WonderTANG, con el bus del slot reforzado, PAL, refresco de la SDRAM, la puerta
    de tiempos y los bancos de simulación; con arreglos del núcleo tomados del **MSXimus Z**.
-4. **Este proyecto**, de **Angel Rodríguez Prada**: B5/B6 y la salida a 640×480, el texto del MSX
+4. **Este proyecto**, de **Angel Rodríguez Prada** ([www.msxclub.es](https://www.msxclub.es)): B5/B6 y la salida a 640×480, el texto del MSX
    por el HDMI, la revisión contra el manual de Yamaha, la V9990 Pro Escritorio, los programas de
    prueba y las pruebas en un MSX real.
 

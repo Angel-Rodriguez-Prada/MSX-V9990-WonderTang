@@ -8,7 +8,7 @@ Nano 20K). It plugs into an MSX slot and outputs the V9990 picture through the T
 ## Why it exists
 
 This project was born from a concrete need: finding a **higher-resolution graphics card for
-ARdesk**, the graphical desktop for the MSX2. A desktop with windows, menus and text needs more
+ARdesk**, the graphical desktop for the MSX2 ([www.msxclub.es](https://www.msxclub.es)). A desktop with windows, menus and text needs more
 pixels than the MSX2 VDP can give, and the V9990 has the **B5 and B6** modes (640×400 and
 640×480), exactly the ones needed.
 
@@ -160,7 +160,7 @@ This project builds on the work of others, in this order:
 3. **[V9990TANG](https://github.com/Papipapito/V9990TANG)**, by **Papipapito**: the "V9990 only"
    cartridge for the WonderTANG, with a hardened slot bus, PAL, SDRAM refresh, the timing gate and
    the simulation testbenches; with core fixes taken from the **MSXimus Z**.
-4. **This project**, by **Angel Rodríguez Prada**: B5/B6 and the 640×480 output, the MSX text on the
+4. **This project**, by **Angel Rodríguez Prada** ([www.msxclub.es](https://www.msxclub.es)): B5/B6 and the 640×480 output, the MSX text on the
    HDMI, the check against Yamaha's manual, the V9990 Pro Desktop, the test programs and the tests
    on a real MSX.
 
