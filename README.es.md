@@ -40,7 +40,8 @@ Todas salen de este mismo proyecto y comparten el código; cambia la configuraci
   La GFX9000 original no puede sacar el B6 (le falta el cristal de 25 MHz); esta tarjeta sí.
 - **Revisada contra el manual de Yamaha**, página a página: P2 con sus dos paletas, PSET y ADVANCE
   que mueven el «lápiz» como el chip, el color 0, el reset por programa, las interrupciones y una
-  escritura de la paleta que dejaba restos en el color 0.
+  escritura de la paleta que dejaba restos en el color 0. Todo, en
+  [`DIFERENCIAS.md`](DIFERENCIAS.md).
 
 No lleva memoria, ni Nextor, ni sonido: solo contesta a los puertos del V9990, así que convive
 con otro cartucho (de SD, de memoria, de red).
@@ -103,7 +104,6 @@ Programas de prueba para el MSX (en la *release*, y sus fuentes en [`msx/`](msx/
 |---|---|
 | `V9TEST.COM` (o `V9TEST.BAS` + `V9BAS.BIN`) | B1-B4, P2 con dos paletas y PSET/ADVANCE encadenados |
 | `B6TEST.COM` (o `B6TEST.BAS` + `B6BAS.BIN` desde BASIC) | B6 a 16 y 4 colores y B5: marco, barras, rejilla y damero |
-| `V9PAL3.COM`, `V9PAL4.COM` | leen la paleta tras escribirla de varias maneras (comprueban el arreglo del color 0) |
 | `TEXTO.COM` | modo del texto por el HDMI: `TEXTO 0` apagado, `1 x y` ventana, `2` siempre, `3` automático |
 | `PROTEST.COM` | las funciones de la Pro Escritorio, una pantalla por función |
 
@@ -131,6 +131,9 @@ placa. Las de Nextor no se incluyen (ver [`UPSTREAM.md`](UPSTREAM.md)).
 
 ## Documentación
 
+**[`DIFERENCIAS.md`](DIFERENCIAS.md)**: en qué se parece y en qué no al V9990 de Yamaha, y
+qué se ha arreglado respecto al tiny9990 y a V9990TANG, con el estado de cada punto.
+
 Heredada de V9990TANG y ampliada:
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (bloques, relojes, `.sdc`),
 [`docs/WONDERTANG.md`](docs/WONDERTANG.md) (la placa, pines, LED),
@@ -140,10 +143,8 @@ Heredada de V9990TANG y ampliada:
 
 ## Cómo se ha hecho
 
-El diseño, las pruebas en el MSX real y las decisiones son de Angel Rodríguez Prada. El código de
-la FPGA y los programas de prueba se han escrito con la ayuda de **Claude**, la inteligencia
-artificial de Anthropic, que también ha hecho las simulaciones, las compilaciones y el análisis de
-lo que salía en el monitor.
+- **Diseño:** Angel Rodríguez Prada.
+- **Código de la FPGA:** Claude (Anthropic).
 
 ## Créditos
 

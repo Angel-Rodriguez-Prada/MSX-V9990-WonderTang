@@ -20,7 +20,6 @@ Se graba solo una; para cambiar, se graba otra encima.
 | `msx-v9990-wondertang_pro-escritorio_0.5.fs` | **V9990 Pro Escritorio** | `0x0338` |
 | `V9TEST.COM`, o `V9TEST.BAS` + `V9BAS.BIN` | prueba de B1-B4, P2 con dos paletas y PSET/ADVANCE | |
 | `B6TEST.COM`, o `B6TEST.BAS` + `B6BAS.BIN` | prueba de B6 (16 y 4 colores) y B5 | |
-| `V9PAL3.COM`, `V9PAL4.COM` | lectura de la paleta (el arreglo del color 0) | |
 | `TEXTO.COM` | modo del texto por el HDMI (solo la Estándar + Texto) | |
 | `PROTEST.COM` | prueba de la Pro Escritorio | |
 | `SHA256SUMS.txt` | comprobación de todos | |
@@ -38,11 +37,6 @@ Mode**, **exFlash Erase,Program thru GAO-Bridge**, **Generic Flash**, dirección
 - **V9TEST**, en las tres: B1 con un aspa, 16 barras y tres líneas verticales a la derecha hechas
   con PSET/ADVANCE; luego B2, B3, B4 y P2. **La primera barra y el borde, negros.** En la Pro
   Escritorio las pantallas de P2 salen vacías: es lo normal, no tiene P2.
-- **V9PAL3 y V9PAL4**: tablas de números con lo que hay en la paleta. Bien es:
-  - V9PAL3: A, C-F, I, J `00 00 00  00 00 10  00 10 00  00 10 10`; B todo `1F`; G
-    `01 02 03  04 05 06  1F...`; H `01 02 03...`.
-  - V9PAL4: B-H `01 02 03  04 05 06  1F 1F 1F  1F 1F 1F` (D con `00` en vez de `1F`, E con
-    `11`-`16`); A, en la segunda línea, `1F 1F 1F  01 02 03  04 05 06  1F 1F 1F`.
 - **B6TEST**: tres pantallas (B6 a 16 colores, B6 a 4, B5) con un marco blanco, 16 barras, una
   rejilla y un damero de 1 punto.
 - **Con la Estándar + Texto**, al encender se ve el BASIC en la salida del MSX y también en el HDMI
@@ -68,12 +62,10 @@ Mode**, **exFlash Erase,Program thru GAO-Bridge**, **Generic Flash**, dirección
 
 En un **Philips NMS 8245** (MSX2, 3,58 MHz), el 27-11-2026:
 
-- **Estándar**: V9TEST bien, con la primera barra y el borde negros. La misma lógica, con otra
-  colocación, también con V9PAL3 y V9PAL4 bien.
-- **Estándar + Texto**: V9TEST perfecto y el texto por el HDMI. La misma lógica, con otra
-  colocación, también con V9PAL3 y V9PAL4 bien.
-- **Pro Escritorio**: PROTEST entero bien (también las barras fijas, sin la raya de la 0.5b), V9TEST
-  y V9PAL3/V9PAL4 bien.
+- **Estándar**: V9TEST bien, con la primera barra y el borde negros.
+- **Estándar + Texto**: V9TEST perfecto y el texto por el HDMI.
+- **Pro Escritorio**: PROTEST entero bien (también las barras fijas, sin la raya de la 0.5b) y V9TEST
+  bien.
 
 Compatibilidad con otros cartuchos comprobada en versiones anteriores con un SD Mapper y una GR8NET:
 el cartucho solo usa los puertos 60h-6Fh (y escucha 98h-9Bh en la Estándar + Texto).

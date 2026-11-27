@@ -22,7 +22,6 @@ Only one is flashed at a time; to change, flash another one over it.
 | `msx-v9990-wondertang_pro-escritorio_0.5.fs` | **V9990 Pro Desktop** | `0x0338` |
 | `V9TEST.COM`, or `V9TEST.BAS` + `V9BAS.BIN` | test of B1-B4, P2 with two palettes and PSET/ADVANCE | |
 | `B6TEST.COM`, or `B6TEST.BAS` + `B6BAS.BIN` | test of B6 (16 and 4 colours) and B5 | |
-| `V9PAL3.COM`, `V9PAL4.COM` | palette read-back (the colour 0 fix) | |
 | `TEXTO.COM` | text mode on the HDMI (Standard + Text only) | |
 | `PROTEST.COM` | test of the Pro Desktop | |
 | `SHA256SUMS.txt` | checksums of all of them | |
@@ -40,11 +39,6 @@ Flash Mode**, **exFlash Erase,Program thru GAO-Bridge**, **Generic Flash**, addr
 - **V9TEST**, on all three: B1 with a cross, 16 bars and three vertical lines on the right drawn
   with PSET/ADVANCE; then B2, B3, B4 and P2. **The first bar and the border, black.** On the Pro
   Desktop the P2 screens are empty: that is normal, it has no P2.
-- **V9PAL3 and V9PAL4**: tables of numbers with what is in the palette. Correct is:
-  - V9PAL3: A, C-F, I, J `00 00 00  00 00 10  00 10 00  00 10 10`; B all `1F`; G
-    `01 02 03  04 05 06  1F...`; H `01 02 03...`.
-  - V9PAL4: B-H `01 02 03  04 05 06  1F 1F 1F  1F 1F 1F` (D with `00` instead of `1F`, E with
-    `11`-`16`); A, on the second line, `1F 1F 1F  01 02 03  04 05 06  1F 1F 1F`.
 - **B6TEST**: three screens (B6 at 16 colours, B6 at 4, B5) with a white frame, 16 bars, a grid and
   a 1-pixel checkerboard.
 - **With the Standard + Text**, at power-on the BASIC screen shows on the MSX's own output and also
@@ -70,12 +64,10 @@ Flash Mode**, **exFlash Erase,Program thru GAO-Bridge**, **Generic Flash**, addr
 
 On a **Philips NMS 8245** (MSX2, 3.58 MHz), on 2026-11-27:
 
-- **Standard**: V9TEST correct, with the first bar and the border black. The same logic, with
-  another placement, also with V9PAL3 and V9PAL4 correct.
-- **Standard + Text**: V9TEST perfect and the text on the HDMI. The same logic, with another
-  placement, also with V9PAL3 and V9PAL4 correct.
-- **Pro Desktop**: all of PROTEST correct (also the fixed bars, without the 0.5b stripe), V9TEST and
-  V9PAL3/V9PAL4 correct.
+- **Standard**: V9TEST correct, with the first bar and the border black.
+- **Standard + Text**: V9TEST perfect and the text on the HDMI.
+- **Pro Desktop**: all of PROTEST correct (also the fixed bars, without the 0.5b stripe) and V9TEST
+  correct.
 
 Compatibility with other cartridges checked in earlier versions with an SD Mapper and a GR8NET: the
 cartridge only uses ports 60h-6Fh (and listens to 98h-9Bh in the Standard + Text).

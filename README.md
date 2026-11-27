@@ -42,7 +42,8 @@ All of them come from this same project and share the code; what changes is the 
   can.
 - **Checked against Yamaha's manual**, page by page: P2 with its two palettes, PSET and ADVANCE
   moving the "pen" like the chip, colour 0, the software reset, interrupts, and a palette write
-  that left garbage in colour 0.
+  that left garbage in colour 0. All of it, in
+  [`DIFFERENCES.md`](DIFFERENCES.md).
 
 It has no memory, no Nextor and no sound: it only answers the V9990 ports, so it works together
 with another cartridge (SD, memory, network).
@@ -106,7 +107,6 @@ Test programs for the MSX (in the release, and their sources in [`msx/`](msx/)):
 |---|---|
 | `V9TEST.COM` (or `V9TEST.BAS` + `V9BAS.BIN`) | B1-B4, P2 with two palettes and chained PSET/ADVANCE |
 | `B6TEST.COM` (or `B6TEST.BAS` + `B6BAS.BIN` from BASIC) | B6 at 16 and 4 colours and B5: frame, bars, grid and checkerboard |
-| `V9PAL3.COM`, `V9PAL4.COM` | read the palette back after writing it in several ways (they check the colour 0 fix) |
 | `TEXTO.COM` | text mode on the HDMI: `TEXTO 0` off, `1 x y` window, `2` always, `3` automatic |
 | `PROTEST.COM` | the functions of the Pro Desktop, one screen per function |
 
@@ -134,6 +134,9 @@ Nextor ones are not included (see [`UPSTREAM.md`](UPSTREAM.md), Spanish).
 
 ## Documentation
 
+**[`DIFFERENCES.md`](DIFFERENCES.md)**: how it is like and unlike Yamaha's V9990, and what has
+been fixed compared with tiny9990 and V9990TANG, with the status of each point.
+
 Inherited from V9990TANG and extended, in Spanish:
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (blocks, clocks, `.sdc`),
 [`docs/WONDERTANG.md`](docs/WONDERTANG.md) (the board, pins, LED),
@@ -143,9 +146,8 @@ Inherited from V9990TANG and extended, in Spanish:
 
 ## How it was made
 
-The design, the tests on the real MSX and the decisions are Angel Rodríguez Prada's. The FPGA code
-and the test programs were written with the help of **Claude**, Anthropic's AI, which also ran the
-simulations and the builds and analysed what came out on the monitor.
+- **Design:** Angel Rodríguez Prada.
+- **FPGA code:** Claude (Anthropic).
 
 ## Credits
 

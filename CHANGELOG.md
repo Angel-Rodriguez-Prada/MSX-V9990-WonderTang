@@ -18,7 +18,7 @@ Texto** (antes «texto») y, por primera vez, **V9990 Pro Escritorio**.
 - **El color 0 de la paleta, arreglado.** Tras un reset, escribir un color dejaba restos en la
   entrada 0, y el fondo y el borde salían azules en vez de negros. Venía del tiny9990: la dirección
   de la memoria de la paleta cambiaba en el mismo instante en que se cerraba la escritura. La
-  simulación no lo veía; se encontró midiendo en la placa con `V9PAL3` y `V9PAL4`.
+  simulación no lo veía; se encontró midiendo en la placa.
 - **Revisión contra el manual de Yamaha**, página a página, con 19 arreglos: el color 0 en los modos
   de 2, 4 y 16 colores; R256/R512 y el scroll a 16 bpp; R#27; sprites una línea más abajo, como el
   chip; IEHM; los cursores; la bandera de fin de P#6; el reset por programa sin
@@ -29,8 +29,9 @@ Texto** (antes «texto») y, por primera vez, **V9990 Pro Escritorio**.
 - **V9990 Pro Escritorio**, nueva: recorte, cola de órdenes, 2 MB de VRAM en bancos, barras fijas,
   letras por hardware, 640×480 a 256 colores con paleta de 256, órdenes rápidas y 16 ventanas por
   hardware. Sin P1 ni P2. Programa de prueba `PROTEST`.
-- Programas nuevos: `PROTEST`, `V9PAL3` y `V9PAL4`.
+- Programa nuevo: `PROTEST`.
 - Guía para grabar: [`GRABAR.md`](GRABAR.md).
+- Las diferencias con el chip y lo arreglado, punto por punto: [`DIFERENCIAS.md`](DIFERENCIAS.md).
 
 Ficheros: `msx-v9990-wondertang_estandar_0.5.fs` (CheckSum `0x4A91`),
 `msx-v9990-wondertang_estandar-texto_0.5.fs` (`0x304A`) y
