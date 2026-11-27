@@ -10,6 +10,33 @@ Una entrada por versión publicada, la más nueva arriba. Cada versión tiene:
 La historia anterior (V9990TANG 0.1beta-0.3beta, de Papipapito) está en
 [`docs/changelog.md`](docs/changelog.md).
 
+## 0.5 (27-11-2026)
+
+Tres variantes con nombres nuevos: **V9990 Estándar** (antes «solo el V9990»), **V9990 Estándar +
+Texto** (antes «texto») y, por primera vez, **V9990 Pro Escritorio**.
+
+- **El color 0 de la paleta, arreglado.** Tras un reset, escribir un color dejaba restos en la
+  entrada 0, y el fondo y el borde salían azules en vez de negros. Venía del tiny9990: la dirección
+  de la memoria de la paleta cambiaba en el mismo instante en que se cerraba la escritura. La
+  simulación no lo veía; se encontró midiendo en la placa con `V9PAL3` y `V9PAL4`.
+- **Revisión contra el manual de Yamaha**, página a página, con 19 arreglos: el color 0 en los modos
+  de 2, 4 y 16 colores; R256/R512 y el scroll a 16 bpp; R#27; sprites una línea más abajo, como el
+  chip; IEHM; los cursores; la bandera de fin de P#6; el reset por programa sin
+  borrar P#7; y varias órdenes del blitter (TP con WM, BMLL, LMCM/POINT, BMXL/BMLX).
+- **B2 a 16 bpp**: ya no repite cada pareja de puntos.
+- **La Estándar pasa la comprobación de tiempos** (118 MHz; pide 109). En la 0.4 no llegaba y se
+  publicó la 0.3.
+- **V9990 Pro Escritorio**, nueva: recorte, cola de órdenes, 2 MB de VRAM en bancos, barras fijas,
+  letras por hardware, 640×480 a 256 colores con paleta de 256, órdenes rápidas y 16 ventanas por
+  hardware. Sin P1 ni P2. Programa de prueba `PROTEST`.
+- Programas nuevos: `PROTEST`, `V9PAL3` y `V9PAL4`.
+- Guía para grabar: [`GRABAR.md`](GRABAR.md).
+
+Ficheros: `msx-v9990-wondertang_estandar_0.5.fs` (CheckSum `0x4A91`),
+`msx-v9990-wondertang_estandar-texto_0.5.fs` (`0x304A`) y
+`msx-v9990-wondertang_pro-escritorio_0.5.fs` (`0x0338`). Probados en un Philips NMS 8245; detalles
+en [`versiones/0.5/LEEME.md`](versiones/0.5/LEEME.md).
+
 ## 0.4 (23-11-2026)
 
 Primera publicación de MSX-V9990-WonderTANG, sobre V9990TANG 0.3beta.

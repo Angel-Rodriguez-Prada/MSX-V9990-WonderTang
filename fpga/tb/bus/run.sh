@@ -50,6 +50,7 @@ for f in t9990_port t9990_timing t9990 t9990_bitmap t9990_blit t9990_blit_addr t
          t9990_ram t9990_selector t9990_shift_buffer t9990_sprite; do
     SRC="$SRC $FPGA/v9990/tiny9990/$f.sv"
 done
+SRC="$SRC $FPGA/v9990/pro/pro.sv $FPGA/v9990/pro/pro_giro.sv $FPGA/v9990/pro/pro_rapido.sv $FPGA/v9990/pro/pro_ventanas.sv"     # V9990 Pro (sin la Pro no se usan)
 SRC="$SRC $FPGA/src/peripheral/msx/expansion_slot.sv ${BUS_SV:-$FPGA/src/board/rev1/board_rev1_bus.sv} ${CART_SV:-$FPGA/src/cartridge_v9990.sv}"
 SRC="$SRC $HERE/dpb_sim.sv $HERE/sdram_host_model.sv $HERE/megaram_mock.sv $HERE/tb_bus.sv"
 

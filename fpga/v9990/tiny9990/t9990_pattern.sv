@@ -325,7 +325,7 @@ module TINY9990_PATTERN_GEN #(
     always_ff @(posedge CLK or negedge RESET_n) begin
         if(!RESET_n)                           PRI <= 2'b01;
         else if(!DISABLE && !START && DCLK_EN) PRI <= {
-                                                        (HCNT[9:6] > (REG.PRX == 0 ? 4'd4 : REG.PRX)) || (VCNT[8:6] > (REG.PRY == 0 ? 3'd4 : REG.PRY)) ^ IS_B,
+                                                        IS_B,   // 25-11-2026: R#27 en T9990_PRIORITY
                                                         (pattern_out[127:124] == 0)
                                                     };
     end
@@ -350,7 +350,10 @@ module TINY9990_PATTERN_GEN #(
         else if(DCLK_EN) begin
             // 出力
             PA <= {pa_plt, pattern[127:124]};
-            PRI[1] <= (HCNT[9:6] > (REG.PRX == 0 ? 4'd4 : REG.PRX)) || (VCNT[8:6] > (REG.PRY == 0 ? 3'd4 : REG.PRY)) ^ IS_B;
+            // V9990B6 (25-11-2026): A delante y B detras; R#27 (solo en P1) lo aplica T9990_PRIORITY con la X y
+            // la Y de pantalla. Aqui fallaba: precedencia de ^ y ||, la frontera 64 lineas abajo, la X antes del
+            // bufer de scroll fino (32-47 puntos a la derecha, movida por el scroll) y tambien actuaba en P2.
+            PRI[1] <= IS_B;
             PRI[0] <= (pattern[127:124] == 0);
 
             // 次のパターンを準備

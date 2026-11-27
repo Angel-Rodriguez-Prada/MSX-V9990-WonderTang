@@ -70,8 +70,14 @@ module T9990_SPRITE #(
     localparam  MAX_CUR_PLANE_COUNT = 2;
 
     // Mode flag
-    wire IS_P2 = REG.DSPM[0];
-    wire IS_CUR = REG.DSPM == T9990_REG::DSPM_BITMAP;
+    // V9990B6 (tiempos, 23-11): registrados. R#6 -> IS_CUR -> view_x era el camino critico de la sola
+    // (110,0 MHz). R#6 solo cambia al cambiar de modo; el modo nuevo entra 1 ciclo despues, mucho antes de
+    // la siguiente linea de sprites (se usa al empezar cada linea y al copiar los atributos).
+    logic IS_P2, IS_CUR;
+    always_ff @(posedge CLK) begin
+        IS_P2  <= REG.DSPM[0];
+        IS_CUR <= REG.DSPM == T9990_REG::DSPM_BITMAP;
+    end
 
     enum logic[3:0] {
         STATE_IDLE,

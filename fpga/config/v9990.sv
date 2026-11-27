@@ -165,6 +165,9 @@ package CONFIG;
     localparam          HSCN_SALIDA             = 0;
     // V9990B6: el texto del MSX (SCREEN 0) por el HDMI, encima del V9990 (msx_texto.sv). 0 = sin el
     localparam          ENABLE_TEXTO            = 0;
+    // V9990 Pro (docs/pro-fase1.md): 1 = las extensiones detras del desbloqueo de R#63. 0 = sin ellas
+    localparam          ENABLE_PRO              = 0;
+    localparam          ENABLE_PRO_CAPA         = 0;                      // V9990 Pro (fase 5): la capa transparente en la salida HDMI
 
     /***************************************************************
      * other(ここを変更すると動作しなくなる可能性があります)

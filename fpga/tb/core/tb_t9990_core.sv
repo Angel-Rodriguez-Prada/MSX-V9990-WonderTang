@@ -72,8 +72,8 @@ module tb_t9990_core;
     // ------------------------------------------------------------------
     reg csr_n = 1, csw_n = 1; reg [3:0] mode = 4'd0; reg [7:0] cd_in = 8'd0;
     wire [7:0] cd_out; wire wait_n, int0_n, int1_n, dreq_n, vmreq_n;
-    wire ram_oe_n, ram_we_n, ram_rfsh_n; wire [18:0] ram_addr; wire [31:0] ram_din; wire [2:0] ram_din_size;
-    wire [31:0] ram_dout; wire ram_ack_n, ram_req;
+    wire ram_oe_n, ram_we_n, ram_rfsh_n; wire [20:0] ram_addr; wire [31:0] ram_din; wire [2:0] ram_din_size;
+    wire [31:0] ram_dout, ram_dout2; wire ram_ack_n, ram_req;
     wire clk21_en, clk14_en, clk25_en;
     wire hs, vs, dclk_en, il, eo, ys, hscn, pal; wire [4:0] r, g, b; wire [2:0] reso;
 
@@ -82,7 +82,7 @@ module tb_t9990_core;
         .CLK21M_EN(clk21_en), .CLK14M_EN(clk14_en), .CLK25M_EN(clk25_en),
         .RAM_REQ(ram_req), .RAM_OE_n(ram_oe_n), .RAM_WE_n(ram_we_n), .RAM_RFSH_n(ram_rfsh_n),
         .RAM_ADDR(ram_addr), .RAM_DIN(ram_din), .RAM_DIN_SIZE(ram_din_size),
-        .RAM_DOUT(ram_dout), .RAM_ACK_n(ram_ack_n));
+        .RAM_DOUT(ram_dout), .RAM_DOUT2(ram_dout2), .RAM_ACK_n(ram_ack_n));
 
 `ifndef CORE_HITO1
     T9990 #(
@@ -94,7 +94,7 @@ module tb_t9990_core;
         .WAIT_n(wait_n), .INT0_n(int0_n), .INT1_n(int1_n), .DREQ_n(dreq_n), .VMREQ_n(vmreq_n),
         .RAM_REQ(ram_req), .RAM_ACK_n(ram_ack_n),
         .RAM_OE_n(ram_oe_n), .RAM_WE_n(ram_we_n), .RAM_RFSH_n(ram_rfsh_n),
-        .RAM_ADDR(ram_addr), .RAM_DIN(ram_din), .RAM_DIN_SIZE(ram_din_size), .RAM_DOUT(ram_dout),
+        .RAM_ADDR(ram_addr), .RAM_DIN(ram_din), .RAM_DIN_SIZE(ram_din_size), .RAM_DOUT(ram_dout), .RAM_DOUT2(ram_dout2),
         .HS(hs), .VS(vs), .R(r), .G(g), .B(b), .Ys(ys), .DCLK_EN(dclk_en),
         .RESO(reso), .HSCN(hscn), .IL(il), .EO(eo), .PAL(pal));
 `else
@@ -190,6 +190,15 @@ module tb_t9990_core;
 
     reg de = 0;
     always @(posedge clk) if (dclk_en) de <= dut.HD && dut.VD;
+`ifdef SONDA_BANCO
+    reg [1:0] sb_bcpu = 0; integer sb_n = 0, sb_v = 0, sb_r = 0;
+    always @(posedge clk) begin
+        if (dut.REG.PRO_BCPU != sb_bcpu) begin sb_bcpu = dut.REG.PRO_BCPU; $display("SONDA PRO_BCPU=%0d e21=%02h", sb_bcpu, dut.g_pro.u_pro.pro_e[21]); end
+        if (sb_n < 2 && !dut.CPU_MEM.WE_n && dut.CPU_MEM.BANK != 0) begin sb_n++; $display("SONDA CPU_MEM WE banco %0d addr %05h", dut.CPU_MEM.BANK, dut.CPU_MEM.ADDR); end
+        if (sb_v < 3 && !dut.VC_MEM.WE_n && dut.VC_MEM.BANK != 0) begin sb_v++; $display("SONDA VC_MEM WE banco %0d addr %05h", dut.VC_MEM.BANK, dut.VC_MEM.ADDR); end
+        if (sb_r < 3 && !ram_we_n && ram_addr[20:19] != 0) begin sb_r++; $display("SONDA RAM WE %06h", ram_addr); end
+    end
+`endif
     // DA como lo usa el selector (!VR && !HR registrado en DCLK_EN): la imagen sin bordes
     reg da = 0;
     always @(posedge clk) if (dclk_en) da <= !dut.STATUS.VR && !dut.STATUS.HR;
@@ -515,20 +524,24 @@ module tb_t9990_core;
     // 480 en B6 y 640 x 400 en B5, 40 lineas por debajo de donde empieza en B6.
     // ------------------------------------------------------------------
     function integer b6idx(input integer bpp, input integer x, input integer y);
-        b6idx = (bpp == 4) ? (((x + 7 * y + (x >> 4)) % 15) + 1) : (((x + y + (x >> 4)) % 3) + 1);
+        // 8: V9990 Pro (256 colores, por la paleta de 64); 9: la Pro 0.5 con la paleta de 256 (E#60), 8 bpp, indices 1-255
+        b6idx = (bpp == 9) ? (((x + 7 * y + (x >> 4)) % 255) + 1) :
+                (bpp == 4 || bpp == 8) ? (((x + 7 * y + (x >> 4)) % 15) + 1) : (((x + y + (x >> 4)) % 3) + 1);
     endfunction
     reg b6_busy = 0, b6_run = 0;
     integer b6_wr = 0;
     task b6_case(input string what, input [7:0] r6, input [7:0] r7, input integer bpp, input integer lines, output integer e);
-        integer x, y, li, di, dd, ll, nda, w;
+        integer x, y, li, di, dd, ll, nda, w, bb;
         reg [7:0] v;
         begin
             e = 0;
-            for (y = 0; y < 512; y = y + 1) for (x = 0; x < 1024; x = x + (8 / bpp)) begin
-                if (bpp == 4) v = {4'(b6idx(4, x, y)), 4'(b6idx(4, x + 1, y))};
-                else          v = {2'(b6idx(2, x, y)), 2'(b6idx(2, x + 1, y)), 2'(b6idx(2, x + 2, y)), 2'(b6idx(2, x + 3, y))};
+            bb = (bpp == 9) ? 8 : bpp;      // 9: 8 bpp con la paleta de 256
+            for (y = 0; y < 512; y = y + 1) for (x = 0; x < 1024; x = x + (8 / bb)) begin
+                if (bb == 8)       v = 8'(b6idx(bpp, x, y));
+                else if (bpp == 4) v = {4'(b6idx(4, x, y)), 4'(b6idx(4, x + 1, y))};
+                else               v = {2'(b6idx(2, x, y)), 2'(b6idx(2, x + 1, y)), 2'(b6idx(2, x + 2, y)), 2'(b6idx(2, x + 3, y))};
                 if (x >= 640 || y >= lines) v = 8'h00;
-                u_vram.mem[y * (bpp == 4 ? 512 : 256) + x / (8 / bpp)] = v;
+                u_vram.mem[y * (bb == 8 ? 1024 : (bb == 4 ? 512 : 256)) + x / (8 / bb)] = v;
             end
             wr_reg(6'd6, r6); wr_reg(6'd7, r7);
             wait_vs(3);
@@ -710,7 +723,11 @@ module tb_t9990_core;
                 for (i = 0; i < 6840 * 262; i = i + 1) begin
                     @(posedge clk);
                     if (dut.DCLK_EN) begin
+`ifdef TB_SIN_P1
+                        case (6'h00)            // version Escritorio: sin P1/P2 (no hay u_pa)
+`else
                         case (dut.u_pa.PA)
+`endif
                             6'h01: n1a = n1a + 1;
                             6'h11: n1b = n1b + 1;
                             6'h02: n2a = n2a + 1;
@@ -899,6 +916,967 @@ module tb_t9990_core;
                     $write(" %0h", (tp && col == 0) ? bgp : col);
                 end
                 $write("\n");
+            end
+        end
+    endtask
+    // ------------------------------------------------------------------
+    // +PRO=1: V9990 Pro, fase 1 (C:\msx-v9990\docs\pro-fase1.md). Con CONFIG::ENABLE_PRO = 0 solo
+    // comprueba que R#61-R#63 se leen FFh tambien tras la llave (un V9990 normal). Con la Pro:
+    // bloqueada FFh; llave "PR" en R#63 (P#4 = BFh, WII); R#63 = 50h; E#0-E#2 = 50h 01h 01h; recorte
+    // CX 117..140 x CY 9..17 sobre un LMMV/LMMM/LINE de 64 x 20 en (100,4) a 2/4/8/16 bpp (B, XIMM
+    // 512): dentro del recorte y del rectangulo, pintado; el resto, el fondo. LMMV con DIX=DIY=1
+    // desde (163,23). Recorte apagado: el rectangulo entero. Otra llave: bloqueada otra vez, R#63
+    // FFh y el recorte sin efecto. Imprime PRO_OK.
+    // ------------------------------------------------------------------
+    integer pro_arg = 0;
+    reg     pro_giro = 1;               // E#2 bit 6: lleva la copia escalada y girada
+    task pro_sel(input [7:0] p4);       // P#4 directo (con WII/RII)
+        begin wr_port(4'd4, p4); end
+    endtask
+    task pro_ext(input [7:0] idx, input [7:0] v);
+        begin wr_reg(6'd62, idx); pro_sel(8'hBD); wr_port(4'd3, v); end
+    endtask
+    // cuenta los puntos de (96..167, 2..25) que no son lo esperado: dentro del rectangulo (100..163,
+    // 4..23) y, si clip, del recorte (117..140, 9..17) -> fc; si no, bg
+    function integer pro_bad(input integer bpp, input integer clip, input integer fc, input integer bg);
+        integer x, y, e, ins;
+        begin
+            pro_bad = 0;
+            for (y = 2; y <= 25; y = y + 1) for (x = 96; x <= 167; x = x + 1) begin
+                ins = (x >= 100 && x <= 163 && y >= 4 && y <= 23);
+                if (clip) ins = ins && (x >= 117 && x <= 140 && y >= 9 && y <= 17);
+                e = ins ? fc : bg;
+                if (cmmc_px(bpp, x, y) != e) pro_bad = pro_bad + 1;
+            end
+        end
+    endfunction
+    // V9990 Pro: barras fijas en B6 4 bpp. Fila y, punto x de la imagen: color 1 + ((y + x/64) % 15).
+    // Scroll X = 8, Y = 50; barras: arriba 20 lineas, abajo desde la 400. Linea L de pantalla, punto x:
+    // en las barras la fila L sin scroll; en medio, la fila L + 50 desde el punto x + 8.
+    function integer bar_idx(input integer x, input integer y);
+        bar_idx = 1 + ((y + x / 64) % 15);
+    endfunction
+    task pro_barras(output integer e);
+        integer x, y, li, di, dd, ll, w, ex, ey;
+        reg [7:0] v;
+        begin
+            e = 0;
+            for (y = 0; y < 512; y = y + 1) for (x = 0; x < 1024; x = x + 2) begin
+                v = {4'(bar_idx(x, y)), 4'(bar_idx(x + 1, y))};
+                u_vram.mem[y * 512 + x / 2] = v;
+            end
+            for (x = 0; x < 16; x = x + 1) begin
+                palc[x] = {5'((x * 7 + 3) & 31), 5'((x * 11 + 5) & 31), 5'((x * 13 + 1) & 31)};
+                pal_set(x[5:0], palc[x][9:5], palc[x][14:10], palc[x][4:0]);
+            end
+            wr_reg(6'd13, 8'h00); wr_reg(6'd15, 8'h00); wr_reg(6'd16, 8'h00);
+            wr_reg(6'd6, 8'h89); wr_reg(6'd7, 8'h41); wr_reg(6'd8, 8'hC0);
+            wait_vs(1);
+            wr_reg(6'd17, 8'd50); wr_reg(6'd18, 8'h00); wr_reg(6'd19, 8'd0); wr_reg(6'd20, 8'd1);    // SCAY 50, SCAX 8 (R#19 bits 2:0 + R#20 x8)
+            pro_ext(8'd16, 8'd20); pro_ext(8'd17, 8'd0); pro_ext(8'd18, 8'd144); pro_ext(8'd19, 8'd1);  // TOP 20, BOT 400
+            pro_ext(8'd20, 8'h01);
+            wait_vs(3);
+            capture_frame;
+            dd = -1; ll = -1;
+            for (li = 0; li < 540 && ll < 0; li = li + 1)
+                for (di = 0; di < 1024 && ll < 0; di = di + 1) if (fb_da[li][di]) begin dd = di; ll = li; end
+            if (ll < 0) begin $display("ERROR barras: no hay imagen"); e = 1; end
+            else begin
+                w = 0;
+                for (y = 0; y < 480; y = y + 1) for (x = 0; x < 640; x = x + 7) begin
+                    if (y < 20 || y >= 400) begin ex = x; ey = y; end
+                    else begin ex = x + 8; ey = y + 50; end
+                    if (fb[ll + y][dd + x] !== palc[bar_idx(ex, ey)]) begin
+                        w = w + 1;
+                        if (w <= 6) $display("    barras (%0d,%0d): sale %04h, esperado %04h (fila %0d, punto %0d)", x, y, fb[ll + y][dd + x], palc[bar_idx(ex, ey)], ey, ex);
+                    end
+                end
+                $display("  barras fijas (B6, scroll 8/50, arriba 20, abajo desde 400): %0d puntos mal de %0d", w, 480 * 92);
+                e = w;
+            end
+            pro_ext(8'd20, 8'h00);
+            wr_reg(6'd17, 8'd0); wr_reg(6'd19, 8'd0); wr_reg(6'd20, 8'd0);
+            wr_reg(6'd7, 8'h00); wr_reg(6'd6, 8'h87);
+        end
+    endtask
+
+    // ------------------------------------------------------------------
+    // V9990 Pro Escritorio: ventanas por hardware (pro_ventanas.sv, E#13 bit 2). B6 a 4 bpp, el fondo en
+    // el banco 0 y las imagenes de las ventanas en el banco 1. Cuatro entradas: tres que se solapan, una
+    // que se sale por arriba y por la izquierda y otra por abajo y por la derecha. Se captura un cuadro y
+    // cada punto tiene que ser el de la ventana mas alta que lo cubre o, si no, el del fondo.
+    // ------------------------------------------------------------------
+    integer ven_wx [0:3], ven_wy [0:3], ven_w [0:3], ven_h [0:3], ven_vx [0:3], ven_vy [0:3];
+    integer ven_ord [0:3];
+    // (a 2 bpp, colores 1-3)
+    function integer ven_bg(input integer x, input integer y);
+        ven_bg = (ven_bpp == 2) ? 1 + ((x / 16 + y / 16) % 3) : 1 + ((x / 16 + y / 16) % 15);
+    endfunction
+    function integer ven_img(input integer x, input integer y);
+        ven_img = (ven_bpp == 2) ? 1 + ((x / 3 + y * 7) % 3) : 1 + ((x / 3 + y * 7) % 15);
+    endfunction
+    task ven_ent(input integer e, input integer wx, input integer wy, input integer w, input integer h,
+                 input integer vx, input integer vy);
+        reg [11:0] a, b;
+        begin
+            ven_wx[e] = wx; ven_wy[e] = wy; ven_w[e] = w; ven_h[e] = h; ven_vx[e] = vx; ven_vy[e] = vy;
+            wr_reg(6'd62, 8'd80); pro_sel(8'hBD);
+            wr_port(4'd3, 8'(e));
+            a = wx; wr_port(4'd3, a[7:0]); wr_port(4'd3, {4'h0, a[11:8]});
+            a = wy; wr_port(4'd3, a[7:0]); wr_port(4'd3, {4'h0, a[11:8]});
+            a = w;  wr_port(4'd3, a[7:0]); wr_port(4'd3, {4'h0, a[11:8]});
+            a = h;  wr_port(4'd3, a[7:0]); wr_port(4'd3, {4'h0, a[11:8]});
+            b = vx; wr_port(4'd3, b[7:0]); wr_port(4'd3, {4'h0, b[11:8]});
+            b = vy; wr_port(4'd3, b[7:0]); wr_port(4'd3, {4'h0, b[11:8]});
+            wr_port(4'd3, 8'h01);                                   // banco 1
+        end
+    endtask
+    function integer ven_esp(input integer x, input integer y);
+        integer k, e, r;
+        begin
+            r = -1;
+            for (k = 0; k < 4 && r < 0; k = k + 1) begin
+                e = ven_ord[k];
+                if (x >= ven_wx[e] && x < ven_wx[e] + ven_w[e] && y >= ven_wy[e] && y < ven_wy[e] + ven_h[e])
+                    r = ven_img(ven_vx[e] + x - ven_wx[e], ven_vy[e] + y - ven_wy[e]);
+            end
+            ven_esp = (r < 0) ? ven_bg(x, y) : r;
+        end
+    endfunction
+    // un punto a 1024 de ancho (XIMM 1024) a 2, 4 u 8 bpp
+    task ven_px(input integer bpp, input integer bank, input integer x, input integer y, input integer v);
+        integer a, sh;
+        begin
+            case (bpp)
+                2: begin a = bank * 32'h80000 + y * 256 + x / 4; sh = 6 - 2 * (x % 4);
+                         u_vram.mem[a] = (u_vram.mem[a] & ~(8'h03 << sh)) | ((v & 3) << sh); end
+                4: begin a = bank * 32'h80000 + y * 512 + x / 2;
+                         if (x & 1) u_vram.mem[a] = (u_vram.mem[a] & 8'hF0) | (v & 15);
+                         else       u_vram.mem[a] = (u_vram.mem[a] & 8'h0F) | ((v & 15) << 4); end
+                default: u_vram.mem[bank * 32'h80000 + y * 1024 + x] = v;
+            endcase
+        end
+    endtask
+    integer ven_bpp = 4;
+    task pro_ventanas(input integer bpp, output integer e);
+        integer x, y, li, di, dd, ll, w, ex, al;
+        begin
+            e = 0; ven_bpp = bpp;
+            for (y = 0; y < ((bpp == 8) ? 480 : 512); y = y + 1) for (x = 0; x < 1024; x = x + 1) begin
+                ven_px(bpp, 0, x, y, ven_bg(x, y));
+                ven_px(bpp, 1, x, y, ven_img(x, y));
+            end
+            for (x = 0; x < 16; x = x + 1) begin
+                palc[x] = {5'((x * 7 + 3) & 31), 5'((x * 11 + 5) & 31), 5'((x * 13 + 1) & 31)};
+                pal_set(x[5:0], palc[x][9:5], palc[x][14:10], palc[x][4:0]);
+            end
+            wr_reg(6'd13, 8'h00); wr_reg(6'd15, 8'h00); wr_reg(6'd16, 8'h00);
+            wr_reg(6'd17, 8'h00); wr_reg(6'd18, 8'h00); wr_reg(6'd19, 8'h00); wr_reg(6'd20, 8'h00);
+            wr_reg(6'd6, (bpp == 2) ? 8'h88 : (bpp == 4) ? 8'h89 : 8'h8A); wr_reg(6'd7, 8'h41); wr_reg(6'd8, 8'hC0);
+            // a 2 bpp, X y ancho en multiplos de 16
+            al = (bpp == 2) ? 8 : 0;
+            ven_ent(0,  40 + al,  30, 200 + al, 150,   0,   0);
+            ven_ent(1, 160, 100, 320, 200, 256,   0);
+            ven_ent(2, -24 - al, -10,  96 + 2 * al,  60,   0, 300);
+            ven_ent(3, 600 - al, 440,  80,  80, 608, 300);
+            ven_ord[0] = 2; ven_ord[1] = 1; ven_ord[2] = 0; ven_ord[3] = 3;    // de arriba abajo
+            wr_reg(6'd62, 8'd95); pro_sel(8'hBD);
+            wr_port(4'd3, 8'd4); wr_port(4'd3, 8'h21); wr_port(4'd3, 8'h03);
+            pro_ext(8'd13, 8'h04);
+            wait_vs(3);
+            capture_frame;
+            dd = -1; ll = -1;
+            for (li = 0; li < 540 && ll < 0; li = li + 1)
+                for (di = 0; di < 1024 && ll < 0; di = di + 1) if (fb_da[li][di]) begin dd = di; ll = li; end
+            if (ll < 0) begin $display("ERROR ventanas: no hay imagen"); e = 1; end
+            else begin
+                w = 0;
+                for (y = 0; y < 480; y = y + 1) for (x = 0; x < 640; x = x + 1) begin
+                    ex = ven_esp(x, y);
+                    if (fb[ll + y][dd + x] !== palc[ex]) begin
+                        w = w + 1;
+                        if (w <= 8) $display("    ventanas (%0d,%0d): sale %04h, esperado %04h (color %0d)", x, y, fb[ll + y][dd + x], palc[ex], ex);
+                    end
+                end
+                $display("  ventanas por hardware (B6 %0d bpp, 4 entradas): %0d puntos mal de %0d; turnos perdidos %0d", bpp, w, 480 * 640, lost_slots());
+                e = w + lost_slots();
+            end
+            // apagadas: el fondo otra vez
+            pro_ext(8'd13, 8'h00);
+            wr_reg(6'd7, 8'h00); wr_reg(6'd6, 8'h87);
+        end
+    endtask
+    // ------------------------------------------------------------------
+    // V9990 Pro, fase 4: copia escalada y girada (E#40-E#58). Un origen de 16 x 12 puntos en
+    // (SX, SY) = (0, 120) y el destino en (200, 120), a 2/4/8/16 bpp (XIMM 512). Cada caso se compara
+    // punto a punto con el mismo calculo en el banco de pruebas (u, v en 1/256 de punto).
+    // ------------------------------------------------------------------
+    integer rot_src [0:15][0:11];
+    function integer rot_mask(input integer bpp);
+        rot_mask = (bpp == 16) ? 32'hFFFF : ((1 << bpp) - 1);
+    endfunction
+    task px_set(input integer bpp, input integer bank, input integer x, input integer y, input integer val);
+        integer a, sh;
+        begin
+            case (bpp)
+                2:  begin a = bank * 32'h80000 + y * 128 + x / 4; sh = 6 - 2 * (x % 4);
+                          u_vram.mem[a] = (u_vram.mem[a] & ~(8'h03 << sh)) | ((val & 3) << sh); end
+                4:  begin a = bank * 32'h80000 + y * 256 + x / 2;
+                          if (x & 1) u_vram.mem[a] = (u_vram.mem[a] & 8'hF0) | (val & 15);
+                          else       u_vram.mem[a] = (u_vram.mem[a] & 8'h0F) | ((val & 15) << 4); end
+                8:  u_vram.mem[bank * 32'h80000 + y * 512 + x] = val;
+                default: begin a = bank * 32'h80000 + y * 1024 + 2 * x; u_vram.mem[a] = val & 8'hFF; u_vram.mem[a + 1] = (val >> 8) & 8'hFF; end
+            endcase
+        end
+    endtask
+    function integer px_get(input integer bpp, input integer bank, input integer x, input integer y);
+        integer a;
+        begin
+            case (bpp)
+                2:  begin a = bank * 32'h80000 + y * 128 + x / 4; px_get = (u_vram.mem[a] >> (6 - 2 * (x % 4))) & 3; end
+                4:  begin a = bank * 32'h80000 + y * 256 + x / 2; px_get = (x & 1) ? (u_vram.mem[a] & 8'h0F) : (u_vram.mem[a] >> 4); end
+                8:  px_get = u_vram.mem[bank * 32'h80000 + y * 512 + x];
+                default: begin a = bank * 32'h80000 + y * 1024 + 2 * x; px_get = {u_vram.mem[a + 1], u_vram.mem[a]}; end
+            endcase
+        end
+    endfunction
+    function integer lop_px(input integer lo, input integer sv, input integer dv, input integer bpp);
+        integer b, r, sb, db;
+        begin
+            r = 0;
+            for (b = 0; b < bpp; b = b + 1) begin
+                sb = (sv >> b) & 1; db = (dv >> b) & 1;
+                if ((lo >> (sb * 2 + db)) & 1) r = r | (1 << b);
+            end
+            lop_px = r;
+        end
+    endfunction
+    // un caso: rellena el origen (banco sb) y el destino (banco db, 96 x 48 desde (196, 116)) a mano,
+    // lanza la copia (cola: con un LMMV delante, para que entre en la cola) y cuenta los puntos mal
+    task rot_case(input string what, input integer bpp, input integer sbk, input integer dbk,
+                  input integer u0, input integer v0, input integer dux, input integer dvx, input integer duy, input integer dvy,
+                  input integer nx, input integer ny, input integer lo, input integer tp, input integer clip, input integer cola,
+                  output integer bad);
+        integer x, y, c, r, uu, vv, ui, vi, e, sv, bg, ok2, w, ins, shown;
+        reg [7:0] st;
+        reg [23:0] u24, v24;
+        reg [15:0] d16;
+        begin
+            bg = 32'h5A5A & rot_mask(bpp);
+            for (y = 0; y < 12; y = y + 1) for (x = 0; x < 16; x = x + 1) begin
+                rot_src[x][y] = ((x * 7 + y * 13 + 1) * 37) & rot_mask(bpp);
+                if ((x + y) % 5 == 0) rot_src[x][y] = 0;                // algunos 0, para TP
+                px_set(bpp, sbk, x, 120 + y, rot_src[x][y]);
+            end
+            for (y = 116; y < 164; y = y + 1) for (x = 196; x < 292; x = x + 1) px_set(bpp, dbk, x, y, bg);
+            pro_ext(8'd22, 8'(sbk)); pro_ext(8'd23, 8'(dbk));
+            // recorte (si clip): 210..240 x 125..150
+            wr_reg(6'd62, 8'h04); pro_sel(8'hBD);
+            wr_port(4'd3, 8'd210); wr_port(4'd3, 8'h00); wr_port(4'd3, 8'd125); wr_port(4'd3, 8'h00);
+            wr_port(4'd3, 8'd240); wr_port(4'd3, 8'h00); wr_port(4'd3, 8'd150); wr_port(4'd3, 8'h00);
+            wr_port(4'd3, clip ? 8'h01 : 8'h00);
+            // E#40-E#57
+            u24 = u0; v24 = v0;
+            wr_reg(6'd62, 8'd40); pro_sel(8'hBD);
+            wr_port(4'd3, u24[7:0]); wr_port(4'd3, u24[15:8]); wr_port(4'd3, u24[23:16]);
+            wr_port(4'd3, v24[7:0]); wr_port(4'd3, v24[15:8]); wr_port(4'd3, v24[23:16]);
+            d16 = dux; wr_port(4'd3, d16[7:0]); wr_port(4'd3, d16[15:8]);
+            d16 = dvx; wr_port(4'd3, d16[7:0]); wr_port(4'd3, d16[15:8]);
+            d16 = duy; wr_port(4'd3, d16[7:0]); wr_port(4'd3, d16[15:8]);
+            d16 = dvy; wr_port(4'd3, d16[7:0]); wr_port(4'd3, d16[15:8]);
+            wr_port(4'd3, 8'd16); wr_port(4'd3, 8'd0); wr_port(4'd3, 8'd12); wr_port(4'd3, 8'd0);
+            // SX, SY, DX, DY, NX, NY y LOP (R#45, con TP en el bit 4)
+            wr_reg(6'd32, 8'd0); wr_reg(6'd33, 8'd0); wr_reg(6'd34, 8'd120); wr_reg(6'd35, 8'd0);
+            wr_reg(6'd36, 8'd200); wr_reg(6'd37, 8'd0); wr_reg(6'd38, 8'd120); wr_reg(6'd39, 8'd0);
+            wr_reg(6'd40, 8'(nx)); wr_reg(6'd41, 8'd0); wr_reg(6'd42, 8'(ny)); wr_reg(6'd43, 8'd0);
+            wr_reg(6'd45, 8'((tp ? 8'h10 : 8'h00) | lo));
+            if (cola == 2) begin
+                // sin la cola: la copia y, mientras trabaja, un LMMV grande (filas 200-215, 256 puntos) con sus
+                // registros (el coprocesador tomo los suyos al arrancar y tiene su propia entrada a la memoria)
+                for (y = 200; y < 216; y = y + 1) for (x = 0; x < 256; x = x + 1) px_set(bpp, dbk, x, y, 8'h77);
+                bad = 0;
+            end
+            else if (cola) begin
+                // un LMMV pequeno en otro sitio (filas 200-203, banco de destino), y la copia detras: va a la cola
+                pro_ext(8'd13, 8'h01);
+                wr_cmd(0, 0, 0, 200, 64, 4, 0, 8'h0C, 16'hFFFF, 16'h0000, 0, 8'h20);
+                wr_reg(6'd36, 8'd200); wr_reg(6'd37, 8'd0); wr_reg(6'd38, 8'd120); wr_reg(6'd39, 8'd0);
+                wr_reg(6'd40, 8'(nx)); wr_reg(6'd41, 8'd0); wr_reg(6'd42, 8'(ny)); wr_reg(6'd43, 8'd0);
+                wr_reg(6'd45, 8'((tp ? 8'h10 : 8'h00) | lo));
+                wr_reg(6'd32, 8'd0); wr_reg(6'd33, 8'd0); wr_reg(6'd34, 8'd120); wr_reg(6'd35, 8'd0);
+            end
+            wr_reg(6'd62, 8'd58); pro_sel(8'hBD); wr_port(4'd3, 8'h00);
+            if (cola == 2) begin
+                repeat (20) @(posedge clk);
+                wr_cmd(0, 0, 0, 200, 256, 16, 0, 8'h0C, 16'hFFFF, 16'h0000, 0, 8'h20);
+                if (!dut.PRO_BUS.CE_EXT) begin $display("    (la copia ya habia acabado: no se prueba a la vez)"); bad = bad + 1; end
+                if (!dut.STATUS.CE) begin $display("    (el LMMV no esta en marcha)"); bad = bad + 1; end
+                w = 0; do begin rd_port(4'd5, st); w = w + 1; end while (st[0] && w < 400000);
+                cmmc_wait_ce(8000000, ok2);
+            end
+            else if (cola) begin
+                w = 0; do begin rd_port(4'd5, st); w = w + 1; end while (st[0] && w < 400000);
+                pro_ext(8'd13, 8'h00);
+            end
+            else begin
+                // sin la cola: P#5 (el coprocesador no sube STATUS.CE del blitter)
+                w = 0; do begin rd_port(4'd5, st); w = w + 1; end while (st[0] && w < 400000);
+            end
+            // modelo
+            if (cola != 2) bad = 0;
+            shown = 0;
+            for (y = 116; y < 164; y = y + 1) for (x = 196; x < 292; x = x + 1) begin
+                e = bg;
+                c = x - 200; r = y - 120;
+                if (c >= 0 && c < nx && r >= 0 && r < ny) begin
+                    uu = u0 + c * dux + r * duy; vv = v0 + c * dvx + r * dvy;
+                    ui = uu >>> 8; vi = vv >>> 8;
+                    ins = (ui >= 0 && ui < 16 && vi >= 0 && vi < 12);
+                    if (clip) ins = ins && (x >= 210 && x <= 240 && y >= 125 && y <= 150);
+                    if (ins) begin
+                        sv = rot_src[ui][vi];
+                        if (!(tp && sv == 0)) e = lop_px(lo, sv, bg, bpp);
+                    end
+                end
+                if (px_get(bpp, dbk, x, y) != e) begin
+                    bad = bad + 1;
+                    if (shown < 5) begin shown = shown + 1; $display("    %0s (%0d,%0d): sale %0h, esperado %0h", what, x, y, px_get(bpp, dbk, x, y), e); end
+                end
+            end
+            if (cola == 2) for (y = 200; y < 216; y = y + 1) for (x = 0; x < 256; x = x + 1)
+                if (px_get(bpp, dbk, x, y) != 0) bad = bad + 1;            // el LMMV, entero
+            // el origen no se toca (si esta en el mismo banco)
+            for (y = 0; y < 12; y = y + 1) for (x = 0; x < 16; x = x + 1)
+                if (px_get(bpp, sbk, x, 120 + y) != rot_src[x][y]) bad = bad + 1;
+            $display("  %0s, %0d bpp: %0d puntos mal", what, bpp, bad);
+            pro_ext(8'd12, 8'h00); pro_ext(8'd22, 8'h00); pro_ext(8'd23, 8'h00);
+        end
+    endtask
+    task rot_test(output integer nb);
+        integer c, bpp, b;
+        begin
+            nb = 0;
+            wr_reg(6'd17, 8'h00); wr_reg(6'd18, 8'h00); wr_reg(6'd19, 8'h00); wr_reg(6'd20, 8'h00);
+            for (c = 0; c < 4; c = c + 1) begin
+                bpp = (c == 0) ? 2 : (c == 1) ? 4 : (c == 2) ? 8 : 16;
+                wr_reg(6'd6, 8'h84 | c[7:0]);
+                // al doble (cada punto, 2 x 2)
+                rot_case("x2", bpp, 0, 0, 0, 0, 128, 0, 0, 128, 32, 24, 4'hC, 0, 0, 0, b); nb = nb + b;
+                // girada 30 grados (cos 222, sen 128), empezando fuera del origen: lo de fuera no se pinta
+                rot_case("30 grados", bpp, 0, 0, -1024, 512, 222, 128, -128, 222, 40, 30, 4'hC, 0, 0, 0, b); nb = nb + b;
+                // a la mitad y al reves en X, con transparencia (TP: el 0 no se pinta)
+                rot_case("mitad, espejo, TP", bpp, 0, 0, 15 * 256 + 128, 0, -512, 0, 0, 512, 8, 6, 4'hC, 1, 0, 0, b); nb = nb + b;
+                // XOR con el destino y el recorte encendido
+                rot_case("XOR y recorte", bpp, 0, 0, 0, 0, 96, 40, -40, 96, 64, 40, 4'h6, 0, 1, 0, b); nb = nb + b;
+            end
+            // 8 bpp: origen en el banco 1, destino en el 2, y por la cola (detras de un LMMV)
+            wr_reg(6'd6, 8'h86);
+            rot_case("bancos 1 -> 2 y cola", 8, 1, 2, 256, 0, 200, 60, -60, 200, 48, 36, 4'hC, 0, 0, 1, b); nb = nb + b;
+            rot_case("a la vez que un LMMV", 8, 0, 0, 0, 0, 160, 20, -20, 160, 64, 40, 4'hC, 0, 0, 2, b); nb = nb + b;
+            wr_reg(6'd6, 8'h87);
+        end
+    endtask
+    // ------------------------------------------------------------------
+    // V9990 Pro: ordenes rapidas (pro_rapido.sv, E#13 bit 1). Cada caso se hace dos veces sobre la misma
+    // VRAM de partida (filas 96-170 de los bancos 0 y 1, un dibujo conocido): con el blitter (E#13 bit 1 a 0,
+    // la referencia) y con las ordenes rapidas; la VRAM de las dos zonas tiene que salir igual byte a byte.
+    // Tambien se mira quien lo hizo (el coprocesador sube P#6 CE: CE_EXT) y los ciclos.
+    // ------------------------------------------------------------------
+    localparam integer RAP_N = 171 * 1024;
+    reg [7:0] rap_ref [0:2*RAP_N-1];
+    integer rap_subidas = 0;            // veces que sube P#6 CE del coprocesador (CE_EXT)
+    reg     rap_ce_ant = 0;
+    always @(posedge clk) begin
+        if (dut.PRO_BUS.CE_EXT && !rap_ce_ant) rap_subidas = rap_subidas + 1;
+        rap_ce_ant = dut.PRO_BUS.CE_EXT;
+    end
+    task rap_init(input integer bpp);
+        integer x, y, b;
+        begin
+            for (b = 0; b < 2; b = b + 1)
+                for (y = 96; y <= 170; y = y + 1) for (x = 0; x < 512; x = x + 1)
+                    px_set(bpp, b, x, y, ((x * 5 + y * 11 + 3 + b * 7) * 29) & rot_mask(bpp));
+        end
+    endtask
+    // un caso; cola: un LMMV grande antes, para que este vaya por la cola
+    task rap_run(input integer hs, input integer cola, input integer sbk, input integer dbk, input integer clip,
+                 input integer sx, input integer sy, input integer dx, input integer dy, input integer nx, input integer ny,
+                 input integer fc, input [7:0] op, output integer ciclos, output integer rapidas);
+        integer w;
+        begin
+            pro_ext(8'd22, 8'(sbk)); pro_ext(8'd23, 8'(dbk));
+            wr_reg(6'd62, 8'h04); pro_sel(8'hBD);                   // recorte 117..300 x 102..140
+            wr_port(4'd3, 8'd117); wr_port(4'd3, 8'h00); wr_port(4'd3, 8'd102); wr_port(4'd3, 8'h00);
+            wr_port(4'd3, 8'd44);  wr_port(4'd3, 8'h01); wr_port(4'd3, 8'd140); wr_port(4'd3, 8'h00);
+            wr_port(4'd3, clip ? 8'h01 : 8'h00);
+            pro_ext(8'd13, 8'((hs ? 2 : 0) | (cola ? 1 : 0)));
+            rap_subidas = 0;
+            if (cola) wr_cmd(0, 0, 3, 160, 300, 8, 0, 8'h0C, 16'hFFFF, 16'h9C9C, 0, 8'h20);
+            wr_cmd(sx, sy, dx, dy, nx, ny, 0, 8'h0C, 16'hFFFF, fc, 0, op);
+            w = 0;
+            while ((dut.STATUS.CE || dut.PRO_BUS.BUSY) && w < 8000000) begin @(posedge clk); w = w + 1; end
+            ciclos = w + 40;                                        // (wr_cmd espera 40 ciclos tras R#52)
+            rapidas = rap_subidas;
+            if (w >= 8000000) begin $display("ERROR rapidas: no acaba"); nerr = nerr + 1; end
+            pro_ext(8'd13, 8'h00);
+            pro_ext(8'd12, 8'h00);
+            pro_ext(8'd22, 8'h00); pro_ext(8'd23, 8'h00);
+        end
+    endtask
+    task rap_case(input string what, input integer bpp, input integer cola, input integer sbk, input integer dbk, input integer clip,
+                  input integer sx, input integer sy, input integer dx, input integer dy, input integer nx, input integer ny,
+                  input [7:0] op, input integer espera, output integer bad);
+        integer i, c0, c1, r0, r1, fc, shown;
+        begin
+            fc = (bpp == 16) ? 16'hA53C : (bpp == 8) ? 16'h3CA5 : (bpp == 4) ? 16'h6D6D : 16'hE4E4;
+            rap_init(bpp);
+            rap_run(0, cola, sbk, dbk, clip, sx, sy, dx, dy, nx, ny, fc, op, c0, r0);
+            for (i = 0; i < RAP_N; i = i + 1) begin rap_ref[i] = u_vram.mem[i]; rap_ref[RAP_N + i] = u_vram.mem[32'h80000 + i]; end
+            rap_init(bpp);
+            rap_run(1, cola, sbk, dbk, clip, sx, sy, dx, dy, nx, ny, fc, op, c1, r1);
+            bad = 0; shown = 0;
+            for (i = 0; i < 2 * RAP_N; i = i + 1)
+                if (u_vram.mem[(i < RAP_N) ? i : (32'h80000 + i - RAP_N)] !== rap_ref[i]) begin
+                    bad = bad + 1;
+                    if (shown < 4) begin
+                        shown = shown + 1;
+                        $display("    %0s: byte %0d:%05h = %02h, el blitter da %02h", what, i / RAP_N, i % RAP_N,
+                                 u_vram.mem[(i < RAP_N) ? i : (32'h80000 + i - RAP_N)], rap_ref[i]);
+                    end
+                end
+            if (r0 != 0) begin $display("    %0s: sin ordenes rapidas, el coprocesador trabajo", what); bad = bad + 1; end
+            if (r1 != espera) begin $display("    %0s: el coprocesador trabajo %0d veces, se esperaban %0d", what, r1, espera); bad = bad + 1; end
+            $display("  rapidas %2d bpp %-20s: %0d bytes mal; blitter %0d ciclos, ahora %0d", bpp, what, bad, c0, c1);
+        end
+    endtask
+    task rap_test(output integer nb);
+        integer c, bpp, b, pw;
+        begin
+            nb = 0;
+            wr_reg(6'd17, 8'h00); wr_reg(6'd18, 8'h00); wr_reg(6'd19, 8'h00); wr_reg(6'd20, 8'h00);
+            for (c = 0; c < 4; c = c + 1) begin
+                bpp = (c == 0) ? 2 : (c == 1) ? 4 : (c == 2) ? 8 : 16;
+                pw  = 32 / bpp;                                     // puntos por palabra
+                wr_reg(6'd6, 8'h84 | c[7:0]);
+                rap_case("LMMV",               bpp, 0, 0, 0, 0,   0,   0, 13, 100, 150, 10, 8'h20, 1, b); nb = nb + b;
+                rap_case("LMMV estrecho",      bpp, 0, 0, 0, 0,   0,   0, pw + 1, 104, 2, 3, 8'h20, 1, b); nb = nb + b;
+                rap_case("LMMV banco 1",       bpp, 0, 0, 1, 0,   0,   0, 7, 98, 300, 4, 8'h20, 1, b); nb = nb + b;
+                rap_case("LMMV recorte",       bpp, 0, 0, 0, 1,   0,   0, 100, 100, 64, 10, 8'h20, 1, b); nb = nb + b;
+                rap_case("LMMV fuera recorte", bpp, 0, 0, 0, 1,   0,   0, 10, 100, 50, 10, 8'h20, 1, b); nb = nb + b;
+                rap_case("LMMM",               bpp, 0, 0, 0, 0,  21, 130, 21 + 5 * pw, 100, 97, 12, 8'h40, 1, b); nb = nb + b;
+                rap_case("LMMM banco 1 -> 0",  bpp, 0, 1, 0, 0,   3, 120, 3 + pw, 97, 200, 9, 8'h40, 1, b); nb = nb + b;
+                rap_case("LMMM sube solapado", bpp, 0, 0, 0, 0,  40, 110, 40 + pw, 104, 80, 20, 8'h40, 1, b); nb = nb + b;
+                rap_case("LMMM izq. solapado", bpp, 0, 0, 0, 0,  60, 120, 60 - pw, 120, 90, 6, 8'h40, 1, b); nb = nb + b;
+                rap_case("LMMM recorte",       bpp, 0, 0, 0, 1,  90, 130, 90 + 2 * pw, 98, 80, 30, 8'h40, 1, b); nb = nb + b;
+                rap_case("LMMM sin alinear",   bpp, 0, 0, 0, 0,  22, 130, 21, 100, 60, 8, 8'h40, 0, b); nb = nb + b;
+                rap_case("LMMM baja solapado", bpp, 0, 0, 0, 0,  40, 104, 40, 110, 60, 20, 8'h40, 0, b); nb = nb + b;
+                rap_case("LMMM der. solapado", bpp, 0, 0, 0, 0,  60, 120, 60 + pw, 120, 90, 6, 8'h40, 0, b); nb = nb + b;
+                rap_case("cola: LMMV y LMMM",  bpp, 1, 0, 0, 0,  21, 130, 21 + 5 * pw, 100, 97, 12, 8'h40, 2, b); nb = nb + b;
+            end
+            wr_reg(6'd6, 8'h87);
+        end
+    endtask
+    // V9990 Pro, fase 5: lo que sale por PRO_CAPA (las escrituras de la capa transparente)
+    integer capa_n = 0;
+    reg [13:0] capa_a [0:7];
+    reg [7:0]  capa_d [0:7];
+    always @(posedge clk) if (dut.PRO_CAPA[22]) begin
+        if (capa_n < 8) begin capa_a[capa_n] = dut.PRO_CAPA[21:8]; capa_d[capa_n] = dut.PRO_CAPA[7:0]; end
+        capa_n = capa_n + 1;
+    end
+    task capa_test(output integer nb);
+        reg [7:0] r;
+        begin
+            nb = 0;
+            capa_n = 0;
+            wr_reg(6'd62, 8'd64); pro_sel(8'hBD); wr_port(4'd3, 8'hFE); wr_port(4'd3, 8'h2F);   // direccion 2FFEh
+            wr_reg(6'd62, 8'd66); pro_sel(8'hBD);
+            wr_port(4'd3, 8'h11); wr_port(4'd3, 8'h22); wr_port(4'd3, 8'h33);                    // 2FFEh, 2FFFh, 3000h
+            repeat (20) @(posedge clk);
+            if (capa_n != 3 || capa_a[0] != 14'h2FFE || capa_a[1] != 14'h2FFF || capa_a[2] != 14'h3000 ||
+                capa_d[0] != 8'h11 || capa_d[1] != 8'h22 || capa_d[2] != 8'h33) begin
+                $display("ERROR capa: %0d escrituras, %04h=%02h %04h=%02h %04h=%02h", capa_n, capa_a[0], capa_d[0], capa_a[1], capa_d[1], capa_a[2], capa_d[2]);
+                nb = nb + 1;
+            end
+            wr_reg(6'd62, 8'd64); pro_sel(8'hFD); rd_port(4'd3, r); chk8(r, 8'h01, "E64 avanza");
+            rd_port(4'd3, r); chk8(r, 8'h30, "E65");
+            pro_ext(8'd67, 8'h01); pro_ext(8'd68, 8'd5);
+            repeat (5) @(posedge clk);
+            if (dut.PRO_CAPA[30:23] != 8'h01 || dut.PRO_CAPA[35:31] != 5'd5) begin
+                $display("ERROR capa: control %02h, fila de arriba %0d", dut.PRO_CAPA[30:23], dut.PRO_CAPA[35:31]); nb = nb + 1;
+            end
+            $display("  capa: %0d escrituras pasadas, control %02h, arriba %0d", capa_n, dut.PRO_CAPA[30:23], dut.PRO_CAPA[35:31]);
+        end
+    endtask
+    // ------------------------------------------------------------------
+    // +PROTEST=1 (con +PRO=1): lo mismo que hace PROTEST.COM en el MSX (msx/protest.asm), escritura a
+    // escritura y con el tiempo de un OUT del Z80 entre una y otra: la pantalla 5 (letras por hardware)
+    // y la 9b (la lista con el blitter en las filas 0-63 y con las ordenes rapidas en las 128-191).
+    // En la placa (24-11) las letras no movian la pluma y las rapidas dejaban mal el ultimo byte.
+    // ------------------------------------------------------------------
+    integer protest_arg = 0;
+    integer zgap = 330;                 // un OUT del Z80 a 3,58 MHz, en ciclos de 108 MHz
+    reg [7:0] zc [0:20];                // los 21 registros de una orden (R#32-R#52)
+    reg [7:0] zfila [0:511];
+    task zout(input [3:0] p, input [7:0] d);
+        begin wr_port(p, d); repeat (zgap) @(posedge clk); end
+    endtask
+    task zce;                           // espera_ce: P#5 bit 0
+        reg [7:0] st;
+        integer w;
+        begin
+            w = 0;
+            do begin rd_port(4'd5, st); repeat (zgap) @(posedge clk); w = w + 1; end while (st[0] && w < 200000);
+            if (st[0]) $display("ERROR protest: CE no baja");
+        end
+    endtask
+    task zwreg(input [7:0] a, input [7:0] e);
+        integer s;
+        begin for (s = 0; s < 2; s = s + 1) zout(s ? 4'd3 : 4'd4, s ? e : a); end
+    endtask
+    task zext(input [7:0] a, input [7:0] e);
+        integer s;
+        begin for (s = 0; s < 2; s = s + 1) zwreg(s ? 8'd61 : 8'd62, s ? e : a); end
+    endtask
+    task zorden;                        // orden: P#4 = 32 y 21 OUT a P#3 (R#52 arranca)
+        integer s;
+        begin zout(4'd4, 8'd32); for (s = 0; s < 21; s = s + 1) zout(4'd3, zc[s]); end
+    endtask
+    task zpon(input [15:0] sx, input [15:0] sy, input [15:0] dx, input [15:0] dy, input [15:0] nx, input [15:0] ny,
+              input [7:0] lop, input [15:0] fc, input [7:0] op);
+        begin
+            zc[ 0] = sx[7:0]; zc[ 1] = sx[15:8]; zc[ 2] = sy[7:0]; zc[ 3] = sy[15:8];
+            zc[ 4] = dx[7:0]; zc[ 5] = dx[15:8]; zc[ 6] = dy[7:0]; zc[ 7] = dy[15:8];
+            zc[ 8] = nx[7:0]; zc[ 9] = nx[15:8]; zc[10] = ny[7:0]; zc[11] = ny[15:8];
+            zc[12] = 8'h00;   zc[13] = lop;      zc[14] = 8'hFF;   zc[15] = 8'hFF;
+            zc[16] = fc[7:0]; zc[17] = fc[15:8]; zc[18] = 8'h00;   zc[19] = 8'h00;
+            zc[20] = op;
+        end
+    endtask
+    // la lista de la comprobacion (comp_lista de protest.asm): 0 = orden, 1 = recorte
+    integer ct [0:13], cs [0:13][0:7];
+    initial begin
+        ct[ 0]=0; cs[ 0][0]=0; cs[ 0][1]=0;  cs[ 0][2]=0;   cs[ 0][3]=0;  cs[ 0][4]=256; cs[ 0][5]=64; cs[ 0][6]=16'h9D27; cs[ 0][7]=8'h20;
+        ct[ 1]=0; cs[ 1][0]=0; cs[ 1][1]=0;  cs[ 1][2]=3;   cs[ 1][3]=2;  cs[ 1][4]=61;  cs[ 1][5]=20; cs[ 1][6]=16'h5A36; cs[ 1][7]=8'h20;
+        ct[ 2]=0; cs[ 2][0]=0; cs[ 2][1]=0;  cs[ 2][2]=10;  cs[ 2][3]=8;  cs[ 2][4]=7;   cs[ 2][5]=5;  cs[ 2][6]=16'hC3E1; cs[ 2][7]=8'h20;
+        ct[ 3]=0; cs[ 3][0]=0; cs[ 3][1]=0;  cs[ 3][2]=37;  cs[ 3][3]=30; cs[ 3][4]=101; cs[ 3][5]=9;  cs[ 3][6]=16'h7F18; cs[ 3][7]=8'h20;
+        ct[ 4]=0; cs[ 4][0]=0; cs[ 4][1]=0;  cs[ 4][2]=141; cs[ 4][3]=3;  cs[ 4][4]=2;   cs[ 4][5]=50; cs[ 4][6]=16'h0F0F; cs[ 4][7]=8'h20;
+        ct[ 5]=0; cs[ 5][0]=3; cs[ 5][1]=2;  cs[ 5][2]=163; cs[ 5][3]=40; cs[ 5][4]=61;  cs[ 5][5]=20; cs[ 5][6]=0;        cs[ 5][7]=8'h40;
+        ct[ 6]=0; cs[ 6][0]=0; cs[ 6][1]=10; cs[ 6][2]=16;  cs[ 6][3]=5;  cs[ 6][4]=120; cs[ 6][5]=20; cs[ 6][6]=0;        cs[ 6][7]=8'h40;
+        ct[ 7]=0; cs[ 7][0]=40;cs[ 7][1]=44; cs[ 7][2]=24;  cs[ 7][3]=44; cs[ 7][4]=100; cs[ 7][5]=6;  cs[ 7][6]=0;        cs[ 7][7]=8'h40;
+        ct[ 8]=0; cs[ 8][0]=5; cs[ 8][1]=2;  cs[ 8][2]=200; cs[ 8][3]=10; cs[ 8][4]=30;  cs[ 8][5]=10; cs[ 8][6]=0;        cs[ 8][7]=8'h40;
+        ct[ 9]=1; cs[ 9][0]=50;cs[ 9][1]=45; cs[ 9][2]=180; cs[ 9][3]=60; cs[ 9][4]=1;
+        ct[10]=0; cs[10][0]=0; cs[10][1]=0;  cs[10][2]=0;   cs[10][3]=40; cs[10][4]=256; cs[10][5]=24; cs[10][6]=16'h3399; cs[10][7]=8'h20;
+        ct[11]=1; cs[11][0]=100;cs[11][1]=0; cs[11][2]=200; cs[11][3]=20; cs[11][4]=1;
+        ct[12]=0; cs[12][0]=3; cs[12][1]=2;  cs[12][2]=131; cs[12][3]=1;  cs[12][4]=61;  cs[12][5]=20; cs[12][6]=0;        cs[12][7]=8'h40;
+        ct[13]=1; cs[13][0]=0; cs[13][1]=0;  cs[13][2]=0;   cs[13][3]=0;  cs[13][4]=0;
+    end
+    task zzona(input integer y, input [7:0] e);     // dibuja_zona
+        integer i, s;
+        reg [7:0] v [0:8];
+        begin
+            zext(8'd13, e);
+            for (i = 0; i < 14; i = i + 1) begin
+                if (ct[i] == 0) begin
+                    zpon(cs[i][0], cs[i][1] + y, cs[i][2], cs[i][3] + y, cs[i][4], cs[i][5], 8'h0C, cs[i][6], cs[i][7]);
+                    zorden; zce;
+                end else begin
+                    v[0] = cs[i][0]; v[1] = 0; v[2] = cs[i][1] + y; v[3] = 0;
+                    v[4] = cs[i][2]; v[5] = 0; v[6] = cs[i][3] + y; v[7] = 0; v[8] = cs[i][4];
+                    zwreg(8'd62, 8'd4); zout(4'd4, 8'hBD);
+                    for (s = 0; s < 9; s = s + 1) zout(4'd3, v[s]);
+                end
+            end
+            zext(8'd13, 8'h00);
+        end
+    endtask
+    task protest_test(output integer nb);
+        integer c, k, i, sh, n, d, pl;
+        reg [7:0] r, a, b;
+        reg [8*32-1:0] frase;
+        begin
+            nb = 0;
+            if (!$value$plusargs("ZGAP=%d", zgap)) zgap = 330;
+            $display("---- PROTEST (pantallas 5 y 9b, con %0d ciclos entre OUT) ----", zgap);
+            zwreg(8'd17, 0); zwreg(8'd18, 0); zwreg(8'd19, 0); zwreg(8'd20, 0);
+            // ---- 5: letras por hardware ----
+            zwreg(8'd6, 8'h82); zwreg(8'd7, 8'h00); zwreg(8'd13, 8'h40);
+            zpon(0, 0, 0, 0, 256, 212, 8'h0C, 16'h0000, 8'h20); zorden; zce;       // fondo negro
+            for (c = 8'h20; c < 8'h60; c = c + 1) for (k = 0; k < 8; k = k + 1)
+                u_vram.mem[21'h10000 + c * 8 + k] = 8'((c * 29 + k * 13) | 8'h81);   // la letra (como carga_letra)
+            zwreg(8'd62, 8'd24); zout(4'd4, 8'hBD);                                  // ext_bloque E#24-E#29
+            zout(4'd3, 8'h00); zout(4'd3, 8'h00); zout(4'd3, 8'h01); zout(4'd3, 8'd8); zout(4'd3, 8'd3); zout(4'd3, 8'd0);
+            zext(8'd30, 8'h20);
+            zout(4'd4, 8'hBD);
+            for (i = 0; i < 64; i = i + 1) zout(4'd3, 8'd8);
+            zext(8'd13, 8'h01);                                                      // cola encendida
+            zout(4'd4, 8'd38);                                                       // regs_bloque R#38-R#51
+            zout(4'd3, 8'd100); zout(4'd3, 0); zout(4'd3, 0); zout(4'd3, 0); zout(4'd3, 0); zout(4'd3, 0);
+            zout(4'd3, 8'h00); zout(4'd3, 8'h1C); zout(4'd3, 8'hFF); zout(4'd3, 8'hFF); zout(4'd3, 8'hFF); zout(4'd3, 8'hFF);
+            zout(4'd3, 8'h00); zout(4'd3, 8'h00);
+            zext(8'd32, 8'd16); zext(8'd33, 8'd0);
+            zwreg(8'd62, 8'd36);
+            frase = "HOLA MSX: LETRAS DE LA V9990 PRO";
+            for (i = 0; i < 32; i = i + 1) begin
+                zout(4'd4, 8'hBD); zout(4'd3, frase[8 * (31 - i) +: 8]);
+                if ((i & 15) == 15) begin zce; zwreg(8'd62, 8'd36); end
+            end
+            zce;
+            zext(8'd13, 8'h00);
+            zwreg(8'd62, 8'd33); zout(4'd4, 8'hFD); rd_port(4'd3, r); pl = 256 * r;
+            zwreg(8'd62, 8'd32); zout(4'd4, 8'hFD); rd_port(4'd3, r); pl = pl + r;
+            zwreg(8'd62, 8'd15); zout(4'd4, 8'hFD); rd_port(4'd3, r);
+            n = 0;
+            for (i = 0; i < 256 * 8; i = i + 1) if (u_vram.mem[100 * 256 + (i / 256) * 256 + (i % 256)] != 0) n = n + 1;
+            $display("  letras: pluma %04h (esperado 0110h), E#15 %02h, %0d puntos pintados en las filas 100-107", pl, r, n);
+            if (pl != 16'h0110 || n == 0) nb = nb + 1;
+            // ---- 9b: la comprobacion, a 2, 4, 8 y 16 bpp ----
+            for (c = 0; c < 4; c = c + 1) begin
+                sh = 6 + c;
+                for (i = 0; i < 256 * (1 << sh); i = i + 1) u_vram.mem[i] = 8'($urandom);
+                zwreg(8'd6, 8'h80 | c[7:0]); zwreg(8'd13, (c == 2) ? 8'h40 : 8'h00);
+                zzona(0, 8'h00);
+                zzona(128, 8'h02);
+                n = 0;
+                for (i = 0; i < 64 * (1 << sh); i = i + 1) begin
+                    a = u_vram.mem[i]; b = u_vram.mem[i + 128 * (1 << sh)];
+                    if (a != b) begin
+                        if (n < 4) $display("    %0d bpp: fila %0d byte %0d: blitter %02h, rapidas %02h", 2 << c, i >> sh,
+                                            i & ((1 << sh) - 1), a, b);
+                        n = n + 1;
+                    end
+                end
+                $display("  comprobacion %0d bpp: %0d bytes distintos", 2 << c, n);
+                nb = nb + n;
+                // y como lo lee el MSX (compara de protest.asm): R#3-R#5 y la fila por P#0
+                n = 0;
+                for (k = 0; k < 64; k = k + 1) begin
+                    for (d = 0; d < 2; d = d + 1) begin
+                        i = (k + 128 * d) << sh;
+                        zout(4'd4, 8'd3); zout(4'd3, i[7:0]); zout(4'd3, i[15:8]); zout(4'd3, {5'd0, i[18:16]});
+                        for (pl = 0; pl < (1 << sh); pl = pl + 1) begin
+                            rd_port(4'd0, r); repeat (zgap) @(posedge clk);
+                            if (d == 0) zfila[pl] = r;
+                            else if (zfila[pl] != r) begin
+                                if (n < 4) $display("    leido por P#0, %0d bpp: fila %0d byte %0d: blitter %02h, rapidas %02h (en la VRAM %02h y %02h)",
+                                                    2 << c, k, pl, zfila[pl], r, u_vram.mem[(k << sh) + pl], u_vram.mem[((k + 128) << sh) + pl]);
+                                n = n + 1;
+                            end
+                        end
+                    end
+                end
+                $display("  comprobacion %0d bpp leyendo por P#0: %0d bytes distintos", 2 << c, n);
+                nb = nb + n;
+            end
+            zwreg(8'd6, 8'h82);
+        end
+    endtask
+    task pro_test;
+        integer c, bpp, fcp, bgp, c2p, ok, b, nb, nin, nout, x, y;
+        reg [15:0] fcr, bgr, c2r;
+        reg [7:0] r;
+        begin
+            $display("---- PRO: V9990 Pro fase 1 (ENABLE_PRO = %0d) ----", CONFIG::ENABLE_PRO);
+            nb = 0;
+            // bloqueada
+            pro_sel(8'hFF); rd_port(4'd3, r); chk8(r, 8'hFF, "R63 bloq");
+            pro_sel(8'hFE); rd_port(4'd3, r); chk8(r, 8'hFF, "R62 bloq");
+            pro_sel(8'hFD); rd_port(4'd3, r); chk8(r, 8'hFF, "R61 bloq");
+            // llave "PR"
+            pro_sel(8'hBF); wr_port(4'd3, 8'h50); wr_port(4'd3, 8'h52);
+            pro_sel(8'hFF); rd_port(4'd3, r);
+            if (CONFIG::ENABLE_PRO == 0) begin
+                chk8(r, 8'hFF, "R63 sin Pro");
+                if (nerr == 0) $display("PRO_OK (sin Pro: un V9990 normal)"); else $display("PRO_ERRORS %0d", nerr);
+            end
+            else begin
+                chk8(r, 8'h50, "R63 desbloq");
+                wr_reg(6'd62, 8'h00); pro_sel(8'hFD);
+                rd_port(4'd3, r); chk8(r, 8'h50, "E0 ID");
+                rd_port(4'd3, r); chk8(r, 8'h03, "E1 VER");
+                rd_port(4'd3, r); pro_giro = r[6];
+                if ((r & 8'hBF) !== ((CONFIG::ENABLE_PRO_CAPA != 0) ? 8'hBF : 8'h3F)) chk8(r, 8'h7F, "E2 FUN");
+                $display("  E#2 = %02h (copia escalada y girada: %0s)", r, pro_giro ? "si" : "no, la Escritorio");
+                rd_port(4'd3, r); chk8(r, 8'h04, "E3 bancos");
+                pro_sel(8'hFE); rd_port(4'd3, r); chk8(r, 8'h04, "R62 avanza");
+                if (protest_arg) begin : pt
+                    integer ep;
+                    protest_test(ep);
+                    if (ep == 0 && nerr == 0) $display("PROTEST_OK"); else $display("PROTEST_ERRORS %0d", ep);
+                    $finish;
+                end
+                // recorte 117..140 x 9..17, apagado
+                wr_reg(6'd62, 8'h04); pro_sel(8'hBD);
+                wr_port(4'd3, 8'd117); wr_port(4'd3, 8'h00); wr_port(4'd3, 8'd9);  wr_port(4'd3, 8'h00);
+                wr_port(4'd3, 8'd140); wr_port(4'd3, 8'h00); wr_port(4'd3, 8'd17); wr_port(4'd3, 8'h00);
+                wr_port(4'd3, 8'h00);
+                wr_reg(6'd62, 8'h04); pro_sel(8'hFD); rd_port(4'd3, r); chk8(r, 8'd117, "E4 CX0");
+                wr_reg(6'd17, 8'h00); wr_reg(6'd18, 8'h00); wr_reg(6'd19, 8'h00); wr_reg(6'd20, 8'h00);
+                for (c = 0; c < 4; c = c + 1) begin
+                    case (c)
+                        0: begin bpp = 2;  fcr = 16'hAAAA; bgr = 16'h5555; c2r = 16'hFFFF; fcp = 2;       bgp = 1;       c2p = 3; end
+                        1: begin bpp = 4;  fcr = 16'hDDDD; bgr = 16'h2222; c2r = 16'h7777; fcp = 4'hD;    bgp = 2;       c2p = 7; end
+                        2: begin bpp = 8;  fcr = 16'h2F2F; bgr = 16'h2020; c2r = 16'h5A5A; fcp = 8'h2F;   bgp = 8'h20;   c2p = 8'h5A; end
+                        default: begin bpp = 16; fcr = 16'hABCD; bgr = 16'h1234; c2r = 16'h5AC3; fcp = 16'hABCD; bgp = 16'h1234; c2p = 16'h5AC3; end
+                    endcase
+                    wr_reg(6'd6, 8'h84 | c[7:0]);
+                    // fondo (recorte apagado) y la fuente del LMMM en las filas 40-59
+                    pro_ext(8'd12, 8'h00);
+                    wr_cmd(0, 0, 0, 0, 256, 32, 0, 8'h0C, 16'hFFFF, bgr, 0, 8'h20); cmmc_wait_ce(4000000, ok);
+                    wr_cmd(0, 0, 100, 40, 64, 20, 0, 8'h0C, 16'hFFFF, c2r, 0, 8'h20); cmmc_wait_ce(4000000, ok);
+                    // LMMV con recorte
+                    pro_ext(8'd12, 8'h01);
+                    wr_cmd(0, 0, 100, 4, 64, 20, 0, 8'h0C, 16'hFFFF, fcr, 0, 8'h20); cmmc_wait_ce(4000000, ok);
+                    b = pro_bad(bpp, 1, fcp, bgp); $display("  %2d bpp LMMV recortado: %0d puntos mal", bpp, b); nb = nb + b;
+                    // LMMV al reves (DIX = DIY = 1) desde (163,23), sobre el fondo de nuevo
+                    pro_ext(8'd12, 8'h00);
+                    wr_cmd(0, 0, 0, 0, 256, 32, 0, 8'h0C, 16'hFFFF, bgr, 0, 8'h20); cmmc_wait_ce(4000000, ok);
+                    pro_ext(8'd12, 8'h01);
+                    wr_cmd(0, 0, 163, 23, 64, 20, 8'h0C, 8'h0C, 16'hFFFF, fcr, 0, 8'h20); cmmc_wait_ce(4000000, ok);
+                    b = pro_bad(bpp, 1, fcp, bgp); $display("  %2d bpp LMMV al reves recortado: %0d puntos mal", bpp, b); nb = nb + b;
+                    // LMMM de la fuente (filas 40-59) al rectangulo
+                    pro_ext(8'd12, 8'h00);
+                    wr_cmd(0, 0, 0, 0, 256, 32, 0, 8'h0C, 16'hFFFF, bgr, 0, 8'h20); cmmc_wait_ce(4000000, ok);
+                    pro_ext(8'd12, 8'h01);
+                    wr_cmd(100, 40, 100, 4, 64, 20, 0, 8'h0C, 16'hFFFF, 0, 0, 8'h40); cmmc_wait_ce(4000000, ok);
+                    b = pro_bad(bpp, 1, c2p, bgp); $display("  %2d bpp LMMM recortado: %0d puntos mal", bpp, b); nb = nb + b;
+                    // LINE de (100,4), 64 de largo y 20 de bajada: ningun punto fuera del recorte, alguno dentro
+                    pro_ext(8'd12, 8'h00);
+                    wr_cmd(0, 0, 0, 0, 256, 32, 0, 8'h0C, 16'hFFFF, bgr, 0, 8'h20); cmmc_wait_ce(4000000, ok);
+                    pro_ext(8'd12, 8'h01);
+                    wr_cmd(0, 0, 100, 4, 64, 20, 0, 8'h0C, 16'hFFFF, fcr, 0, 8'hB0); cmmc_wait_ce(4000000, ok);
+                    nin = 0; nout = 0;
+                    for (y = 0; y < 32; y = y + 1) for (x = 0; x < 256; x = x + 1)
+                        if (cmmc_px(bpp, x, y) != bgp) begin
+                            if (x >= 117 && x <= 140 && y >= 9 && y <= 17) nin = nin + 1; else nout = nout + 1;
+                        end
+                    $display("  %2d bpp LINE recortada: %0d puntos dentro, %0d fuera", bpp, nin, nout);
+                    if (nout != 0 || nin < 20) nb = nb + 1;
+                    // recorte apagado: el rectangulo entero
+                    pro_ext(8'd12, 8'h00);
+                    wr_cmd(0, 0, 0, 0, 256, 32, 0, 8'h0C, 16'hFFFF, bgr, 0, 8'h20); cmmc_wait_ce(4000000, ok);
+                    wr_cmd(0, 0, 100, 4, 64, 20, 0, 8'h0C, 16'hFFFF, fcr, 0, 8'h20); cmmc_wait_ce(4000000, ok);
+                    b = pro_bad(bpp, 0, fcp, bgp); $display("  %2d bpp LMMV sin recorte: %0d puntos mal", bpp, b); nb = nb + b;
+                end
+                // ---- cola de ordenes (E#13 bit 0), a 8 bpp ----
+                begin : cola
+                    integer w, busy_seen, x, y, bad8, ok2;
+                    reg [7:0] st, libres;
+                    wr_reg(6'd6, 8'h86);
+                    pro_ext(8'd12, 8'h00);
+                    wr_cmd(0, 0, 0, 0, 256, 32, 0, 8'h0C, 16'hFFFF, 16'h1111, 0, 8'h20); cmmc_wait_ce(4000000, ok2);
+                    pro_ext(8'd13, 8'h01);
+                    // tres LMMV seguidos sin esperar: A (10,2) 60x20 color 22h, B (40,6) 60x20 33h, C (70,10) 60x20 44h
+                    wr_cmd(0, 0, 10, 2, 60, 20, 0, 8'h0C, 16'hFFFF, 16'h2222, 0, 8'h20);
+                    wr_cmd(0, 0, 40, 6, 60, 20, 0, 8'h0C, 16'hFFFF, 16'h3333, 0, 8'h20);
+                    wr_cmd(0, 0, 70, 10, 60, 20, 0, 8'h0C, 16'hFFFF, 16'h4444, 0, 8'h20);
+                    wr_reg(6'd62, 8'd14); pro_sel(8'hFD); rd_port(4'd3, libres);
+                    rd_port(4'd3, st);
+                    $display("  cola: tras encolar, E#14 = %0d libres, E#15 = %02h", libres, st);
+                    if (libres == 8'd255 || st[0] != 1'b1) begin $display("ERROR cola: no se ve ocupada"); nb = nb + 1; end
+                    // esperar a P#5 CE = 0
+                    w = 0; busy_seen = 0;
+                    do begin rd_port(4'd5, st); if (st[0]) busy_seen = 1; w = w + 1; end while (st[0] && w < 200000);
+                    $display("  cola: P#5 CE a 0 tras %0d lecturas", w);
+                    if (st[0]) begin $display("ERROR cola: CE no baja"); nb = nb + 1; end
+                    bad8 = 0;
+                    for (y = 0; y < 32; y = y + 1) for (x = 0; x < 160; x = x + 1) begin
+                        reg [7:0] e;
+                        e = 8'h11;
+                        if (x >= 10 && x < 70  && y >= 2  && y < 22) e = 8'h22;
+                        if (x >= 40 && x < 100 && y >= 6  && y < 26) e = 8'h33;
+                        if (x >= 70 && x < 130 && y >= 10 && y < 30) e = 8'h44;
+                        if (cmmc_px(8, x, y) != e) bad8 = bad8 + 1;
+                    end
+                    $display("  cola: tres LMMV seguidos: %0d puntos mal", bad8);
+                    nb = nb + bad8;
+                    wr_reg(6'd62, 8'd14); pro_sel(8'hFD); rd_port(4'd3, libres); rd_port(4'd3, st);
+                    if (libres != 8'd255 || st[0]) begin $display("ERROR cola: no queda vacia (E#14 %0d, E#15 %02h)", libres, st); nb = nb + 1; end
+                    // STOP con ordenes en la cola: un LMMV grande en marcha, dos encolados, STOP
+                    wr_cmd(0, 0, 0, 0, 256, 32, 0, 8'h0C, 16'hFFFF, 16'h1111, 0, 8'h20);
+                    wr_cmd(0, 0, 0, 40, 32, 4, 0, 8'h0C, 16'hFFFF, 16'h5555, 0, 8'h20);
+                    wr_cmd(0, 0, 0, 44, 32, 4, 0, 8'h0C, 16'hFFFF, 16'h6666, 0, 8'h20);
+                    wr_reg(6'd52, 8'h00);
+                    w = 0; do begin rd_port(4'd5, st); w = w + 1; end while (st[0] && w < 200000);
+                    repeat (2000) @(posedge clk);
+                    bad8 = 0;
+                    for (y = 40; y < 48; y = y + 1) for (x = 0; x < 32; x = x + 1)
+                        if (cmmc_px(8, x, y) == 8'h55 || cmmc_px(8, x, y) == 8'h66) bad8 = bad8 + 1;
+                    $display("  cola: STOP con dos encoladas: %0d puntos pintados de las encoladas (0 = bien)", bad8);
+                    nb = nb + bad8;
+                    pro_ext(8'd13, 8'h00);
+                    wr_reg(6'd6, 8'h87);         // otra vez 16 bpp (el ultimo modo del bucle), para lo de abajo
+                end
+                // ---- bancos de VRAM (E#21 CPU, E#22 origen, E#23 destino), a 8 bpp, 512 de ancho ----
+                begin : bancos
+                    integer x, y, bad8, ok2;
+                    reg [7:0] rv;
+                    wr_reg(6'd6, 8'h86);
+                    pro_ext(8'd12, 8'h00); pro_ext(8'd13, 8'h00);
+                    // fondo del banco 0 (11h) en las filas 96-111
+                    wr_cmd(0, 0, 0, 96, 256, 16, 0, 8'h0C, 16'hFFFF, 16'h1111, 0, 8'h20); cmmc_wait_ce(4000000, ok2);
+                    // CPU: 5Ch en 00100h del banco 0, luego A1h en 00100h del banco 1
+                    wr_p0(19'h00100, 8'h5C); repeat (40) @(posedge clk);
+                    pro_ext(8'd21, 8'h01);
+                    wr_p0(19'h00100, 8'hA1); repeat (40) @(posedge clk);
+                    chk(19'h00100, 8'h5C, "P0 banco0");
+                    if (u_vram.mem[21'h080100] !== 8'hA1) begin $display("ERROR bancos: P#0 en el banco 1: mem[080100h] = %02h", u_vram.mem[21'h080100]); nb = nb + 1; end
+                    rd_p0(19'h00100, rv); chk8(rv, 8'hA1, "P0 lee b1");
+                    pro_ext(8'd21, 8'h00);
+                    rd_p0(19'h00100, rv); chk8(rv, 8'h5C, "P0 lee b0");
+                    // blitter: LMMV de 77h en el banco 1 (0,100) 32x4; LMMM del banco 1 (0,100) al banco 2 (64,100)
+                    pro_ext(8'd23, 8'h01);
+                    wr_cmd(0, 0, 0, 100, 32, 4, 0, 8'h0C, 16'hFFFF, 16'h7777, 0, 8'h20); cmmc_wait_ce(4000000, ok2);
+                    pro_ext(8'd22, 8'h01); pro_ext(8'd23, 8'h02);
+                    wr_cmd(0, 100, 64, 100, 32, 4, 0, 8'h0C, 16'hFFFF, 0, 0, 8'h40); cmmc_wait_ce(4000000, ok2);
+                    pro_ext(8'd22, 8'h00); pro_ext(8'd23, 8'h00);
+                    bad8 = 0;
+                    for (y = 100; y < 104; y = y + 1) for (x = 0; x < 32; x = x + 1) begin
+                        if (u_vram.mem[21'h080000 + y * 512 + x] !== 8'h77) bad8 = bad8 + 1;        // banco 1: el LMMV
+                        if (u_vram.mem[21'h100000 + y * 512 + 64 + x] !== 8'h77) bad8 = bad8 + 1;   // banco 2: la copia
+                    end
+                    for (y = 96; y < 112; y = y + 1) for (x = 0; x < 256; x = x + 1)
+                        if (u_vram.mem[y * 512 + x] !== 8'h11) bad8 = bad8 + 1;                     // banco 0: sin tocar
+                    $display("  bancos: P#0 en el banco 1 y LMMV/LMMM entre los bancos 1 y 2: %0d bytes mal", bad8);
+                    nb = nb + bad8;
+                    wr_reg(6'd6, 8'h87);
+                end
+                // ---- letras por hardware (fase 2): A B C D de 5, 7, 0 y 12 puntos, 8 de alto, espacio 1 ----
+                begin : letras
+                    integer c, k, x, y, i, j, w, px, bad8, ok2, wl [0:3], xl [0:3];
+                    reg [7:0] st, g;
+                    wr_reg(6'd6, 8'h86);
+                    pro_ext(8'd12, 8'h00); pro_ext(8'd13, 8'h01);
+                    // dibujos en 70000h (16 bytes por letra: PASO = 4), por la puerta de atras
+                    for (c = 8'h41; c <= 8'h44; c = c + 1) for (k = 0; k < 16; k = k + 1)
+                        u_vram.mem[21'h70000 + c * 16 + k] = 8'((c * 31 + k * 17) & 8'hFF);
+                    // fondo 55h en (0..127, 40..71)
+                    wr_cmd(0, 0, 0, 40, 128, 32, 0, 8'h0C, 16'hFFFF, 16'h5555, 0, 8'h20);
+                    w = 0; do begin rd_port(4'd5, st); w = w + 1; end while (st[0] && w < 200000);
+                    pro_ext(8'd24, 8'h00); pro_ext(8'd25, 8'h00); pro_ext(8'd26, 8'h07);   // BASE 70000h
+                    pro_ext(8'd27, 8'd8);  pro_ext(8'd28, 8'd4);  pro_ext(8'd29, 8'd1);    // ALTO 8, PASO 4, ESPACIO 1
+                    wr_reg(6'd62, 8'd30); pro_sel(8'hBD);
+                    wr_port(4'd3, 8'h41);                                                 // ANCHO_N = 41h (y pasa a E#31)
+                    wr_port(4'd3, 8'd5); wr_port(4'd3, 8'd7); wr_port(4'd3, 8'd0); wr_port(4'd3, 8'd12);
+                    wr_reg(6'd62, 8'd32); pro_sel(8'hBD); wr_port(4'd3, 8'd20); wr_port(4'd3, 8'd0);   // pluma X = 20
+                    // DY = 50, ARG 0, LOP 0Ch (sin TP), WM FFFFh, FC EEh, BC 11h
+                    wr_reg(6'd38, 8'd50); wr_reg(6'd39, 8'd0); wr_reg(6'd44, 8'h00); wr_reg(6'd45, 8'h0C);
+                    wr_reg(6'd46, 8'hFF); wr_reg(6'd47, 8'hFF);
+                    wr_reg(6'd48, 8'hEE); wr_reg(6'd49, 8'hEE); wr_reg(6'd50, 8'h11); wr_reg(6'd51, 8'h11);
+                    // las cuatro letras seguidas
+                    wr_reg(6'd62, 8'd36); pro_sel(8'hBD);
+                    // entre letra y letra, 200 ciclos (un OUT del Z80 a 3,58 MHz son 11 T: unos 330 ciclos de 108 MHz)
+                    for (c = 8'h41; c <= 8'h44; c = c + 1) begin wr_port(4'd3, 8'(c)); repeat (200) @(posedge clk); end
+                    w = 0; do begin rd_port(4'd5, st); w = w + 1; end while (st[0] && w < 200000);
+                    wl[0] = 5; wl[1] = 7; wl[2] = 0; wl[3] = 12;
+                    xl[0] = 20; xl[1] = 26; xl[2] = 34; xl[3] = 35;
+                    bad8 = 0;
+                    for (y = 40; y < 72; y = y + 1) for (x = 0; x < 128; x = x + 1) begin
+                        reg [7:0] e;
+                        e = 8'h55;
+                        for (c = 0; c < 4; c = c + 1)
+                            if (wl[c] != 0 && x >= xl[c] && x < xl[c] + wl[c] && y >= 50 && y < 58) begin
+                                i = x - xl[c]; j = y - 50; k = j * wl[c] + i;
+                                g = 8'(((8'h41 + c) * 31 + (k / 8) * 17) & 8'hFF);
+                                e = g[7 - (k % 8)] ? 8'hEE : 8'h11;
+                            end
+                        if (cmmc_px(8, x, y) != e) begin
+                            bad8 = bad8 + 1;
+                            if (bad8 <= 6) $display("    letras (%0d,%0d): sale %02h, esperado %02h", x, y, cmmc_px(8, x, y), e);
+                        end
+                    end
+                    wr_reg(6'd62, 8'd32); pro_sel(8'hFD); rd_port(4'd3, st); px = st; rd_port(4'd3, st); px = px + 256 * st;
+                    $display("  letras: A B C D seguidas: %0d puntos mal; la pluma acaba en %0d (esperado 48)", bad8, px);
+                    nb = nb + bad8 + (px != 48);
+                    pro_ext(8'd13, 8'h00);
+                    wr_reg(6'd6, 8'h87);
+                end
+                // ---- fase 4: copia escalada y girada ----
+                if (pro_giro) begin : rot
+                    integer er;
+                    rot_test(er);
+                    $display("  copia escalada y girada: %0d puntos mal en total", er);
+                    nb = nb + er;
+                end
+                // ---- ordenes rapidas (pro_rapido.sv) ----
+                begin : rap
+                    integer erp;
+                    rap_test(erp);
+                    $display("  ordenes rapidas: %0d fallos en total", erp);
+                    nb = nb + erp;
+                end
+                // ---- fase 5: la capa transparente (lo que sale hacia la salida HDMI) ----
+                if (CONFIG::ENABLE_PRO_CAPA != 0) begin : capa
+                    integer ec;
+                    capa_test(ec); nb = nb + ec;
+                end
+                // ---- fase 3: B6 y B5 a 256 colores (8 bpp, lecturas de 64 bits), por la paleta ----
+                begin : b6_256
+                    integer k, e8a, e8b;
+                    for (k = 0; k < 16; k = k + 1) begin
+                        palc[k] = {5'((k * 7 + 3) & 31), 5'((k * 11 + 5) & 31), 5'((k * 13 + 1) & 31)};
+                        pal_set(k[5:0], palc[k][9:5], palc[k][14:10], palc[k][4:0]);
+                    end
+                    wr_reg(6'd13, 8'h00); wr_reg(6'd15, 8'h05); wr_reg(6'd16, 8'h00);
+                    wr_reg(6'd17, 8'h00); wr_reg(6'd18, 8'h00); wr_reg(6'd19, 8'h00); wr_reg(6'd20, 8'h00);
+                    wr_reg(6'd8, 8'hC0);
+                    pro_ext(8'd21, 8'h01);      // la CPU escribe en el banco 1 durante la captura (la imagen de 8 bpp llega a 78000h)
+                    b6_case("B6 8bpp (Pro)", 8'h8A, 8'h41, 8, 480, e8a);
+                    b6_case("B5 8bpp (Pro)", 8'h8A, 8'h01, 8, 400, e8b);
+                    pro_ext(8'd21, 8'h00);
+                    wr_reg(6'd7, 8'h00); wr_reg(6'd6, 8'h87);
+                    $display("  B6/B5 a 256 colores: %0d y %0d fallos; turnos perdidos %0d", e8a, e8b, lost_slots());
+                    nb = nb + e8a + e8b + lost_slots();
+                end
+                // ---- 0.5: la paleta de 256 (E#60): b0 encendida, b7-b6 el grupo de 64 de R#14/P#1 ----
+                begin : p256
+                    integer k, e9, ep;
+                    reg [7:0] rr;
+                    ep = 0;
+                    wr_reg(6'd62, 8'd59); pro_sel(8'hFD); rd_port(4'd3, rr); chk8(rr, 8'h07, "E59 FUN");
+                    rd_port(4'd3, rr); chk8(rr, 8'h00, "E60 tras el reset");
+                    // los 256 colores, por grupos (el grupo en E#60 b7-b6, con la paleta de 256 aun apagada);
+                    // distintos en k y k + 64, para que se vea si se pierden los bits altos
+                    for (k = 0; k < 256; k = k + 1) begin
+                        if ((k & 63) == 0) pro_ext(8'd60, {k[7:6], 6'b000000});
+                        palc[k] = {5'((k * 7 + 3 + (k >> 6) * 9) & 31), 5'((k * 11 + 5 + (k >> 6) * 5) & 31), 5'((k * 13 + 1 + (k >> 6) * 3) & 31)};
+                        pal_set(k[5:0], palc[k][9:5], palc[k][14:10], palc[k][4:0]);
+                    end
+                    // leer por P#1 la entrada 130 (grupo 2, entrada 2): el rojo
+                    pro_ext(8'd60, 8'h80); wr_reg(6'd14, 8'h08); rd_port(4'd1, rr);
+                    if (rr !== {3'b000, palc[130][9:5]}) begin $display("ERROR P256: P#1 de la entrada 130 = %02h, esperado %02h", rr, {3'b000, palc[130][9:5]}); ep = ep + 1; end
+                    wr_reg(6'd62, 8'd60); pro_sel(8'hFD); rd_port(4'd3, rr); chk8(rr, 8'h80, "E60 leido");
+                    pro_ext(8'd60, 8'h01);      // encendida, grupo 0
+                    wr_reg(6'd13, 8'h00); wr_reg(6'd15, 8'h05); wr_reg(6'd8, 8'hC0);
+                    pro_ext(8'd21, 8'h01);
+                    b6_case("B6 8bpp, paleta de 256", 8'h8A, 8'h41, 9, 480, e9);
+                    pro_ext(8'd21, 8'h00);
+                    pro_ext(8'd60, 8'h00);      // apagada: lo que sigue, con la paleta de 64
+                    wr_reg(6'd7, 8'h00); wr_reg(6'd6, 8'h87);
+                    $display("  paleta de 256: %0d fallos en la imagen, %0d en P#1; turnos perdidos %0d", e9, ep, lost_slots());
+                    nb = nb + e9 + ep + lost_slots();
+                end
+                begin : barras
+                    integer eb;
+                    pro_barras(eb); nb = nb + eb;
+                end
+                begin : ventanas
+                    integer ev;
+                    pro_ext(8'd21, 8'h00);
+                    pro_ventanas(4, ev); nb = nb + ev;
+                    pro_ventanas(2, ev); nb = nb + ev;
+                    pro_ventanas(8, ev); nb = nb + ev;
+                end
+                // otra llave: bloqueada; el recorte (encendido) ya no actua
+                pro_ext(8'd12, 8'h01);
+                pro_sel(8'hBF); wr_port(4'd3, 8'h00);
+                pro_sel(8'hFF); rd_port(4'd3, r); chk8(r, 8'hFF, "R63 rebloq");
+                if (CONFIG::ENABLE_PRO_CAPA != 0 && dut.PRO_CAPA[30:23] != 8'h00) begin $display("ERROR capa: sigue encendida bloqueada"); nb = nb + 1; end
+                wr_cmd(0, 0, 0, 0, 256, 32, 0, 8'h0C, 16'hFFFF, bgr, 0, 8'h20); cmmc_wait_ce(4000000, ok);
+                wr_cmd(0, 0, 100, 4, 64, 20, 0, 8'h0C, 16'hFFFF, fcr, 0, 8'h20); cmmc_wait_ce(4000000, ok);
+                b = pro_bad(bpp, 0, fcp, bgp); $display("  bloqueada otra vez: %0d puntos mal", b); nb = nb + b;
+                if (nb != 0) begin $display("ERROR PRO: %0d fallos en el recorte", nb); nerr = nerr + 1; end
+                if (nerr == 0) $display("PRO_OK"); else $display("PRO_ERRORS %0d", nerr);
             end
         end
     endtask
@@ -1207,7 +2185,7 @@ module tb_t9990_core;
     // CC != 0 -> paleta[R#28*4 + CC] (^ 7FFFh con EOR), el cursor 0 tapa al 1.
     // ------------------------------------------------------------------
     localparam [18:0] CUR_ATR0 = 19'h7FE00, CUR_ATR1 = 19'h7FE08, CUR_PAT0 = 19'h7FF00, CUR_PAT1 = 19'h7FF80;
-    reg [14:0] palc [0:63];
+    reg [14:0] palc [0:255];        // V9990 Pro 0.5: 256 (paleta de 256, E#60)
     integer cx [0:1], cy [0:1], ca [0:1];
     reg [31:0] cpat [0:1][0:31];
     function [14:0] bgc(input integer x, input integer y); bgc = {y[6:0], x[7:0]}; endfunction
@@ -1481,6 +2459,440 @@ module tb_t9990_core;
     endtask
 
     // ------------------------------------------------------------------
+    // +MAN=1 (V9990B6, 25-11-2026): los arreglos de la revision contra el manual de Yamaha
+    // (C:\msx-v9990\docs\estudio-v9990\revision-manual-resumen.md, lista A). Imprime MAN_OK.
+    //  blitter: LMCM/POINT sin DX (A14), TP con WM (A12), BMLL hacia - (A13), BMXL/BMLX a 2/4/8/16 bpp (A15)
+    //  puertos: P#6 CE = fin (A11), IEHM (A10), SRS (A16)
+    //  imagen:  color 0 de BP6 y YAE con PLTM = 0 (A1, A3), BD8 0 negro (A2), R256 (A5),
+    //           P1: R#27 (A7) y sprites en Y + 1 (A9) (sin TB_SIN_P1)
+    // ------------------------------------------------------------------
+    integer man_e = 0;
+    integer man_hi = 0;
+    reg     man_hi_on = 0, man_hi_q = 0;
+    always @(posedge clk) begin
+        man_hi_q <= dut.STATUS.HI;
+        if (man_hi_on && dut.STATUS.HI && !man_hi_q) man_hi = man_hi + 1;
+    end
+    task man_chk(input [8*24-1:0] what, input integer got, input integer exp);
+        begin
+            if (got !== exp) begin $display("ERROR MAN %0s: sale %0h, esperado %0h", what, got, exp); man_e = man_e + 1; end
+        end
+    endtask
+    // B1 (256 de ancho): bytes por linea y punto (x, y) en la VRAM
+    function integer man_lb(input integer bpp); man_lb = 256 * bpp / 8; endfunction
+    function integer man_get(input integer bpp, input integer x, input integer y);
+        integer a, b;
+        begin
+            if (bpp == 16) begin a = y * 512 + x * 2; man_get = u_vram.mem[a] | (u_vram.mem[a + 1] << 8); end
+            else begin
+                a = y * man_lb(bpp) + x * bpp / 8; b = u_vram.mem[a];
+                man_get = (b >> (8 - bpp - (x % (8 / bpp)) * bpp)) & ((1 << bpp) - 1);
+            end
+        end
+    endfunction
+    // la n-esima palabra de puntos seguidos que empieza en la direccion lineal a
+    function integer man_lin(input integer bpp, input integer a, input integer n);
+        integer b;
+        begin
+            if (bpp == 16) man_lin = u_vram.mem[a + 2 * n] | (u_vram.mem[a + 2 * n + 1] << 8);
+            else begin
+                b = u_vram.mem[a + n * bpp / 8];
+                man_lin = (b >> (8 - bpp - (n % (8 / bpp)) * bpp)) & ((1 << bpp) - 1);
+            end
+        end
+    endfunction
+    function integer man_val(input integer bpp, input integer n);
+        man_val = (bpp == 16) ? ((n * 16'h0123 + 16'h0101) & 16'h7FFF) : (((n * 5 + 1) % ((1 << bpp) - 1)) + 1);
+    endfunction
+    task man_bmx(input integer bpp, input [7:0] r6);
+        integer i, j, n, ok, ppb, nb;
+        reg [7:0] b;
+        begin
+            wr_reg(6'd6, r6);
+            // BMXL: 15 puntos (5 x 3) seguidos desde 40000h al rectangulo (3, 40)
+            for (n = 0; n < 64; n = n + 1) u_vram.mem[19'h40000 + n] = 8'h00;
+            for (n = 0; n < 15; n = n + 1) begin
+                if (bpp == 16) begin u_vram.mem[19'h40000 + 2*n] = man_val(16, n) & 8'hFF; u_vram.mem[19'h40000 + 2*n + 1] = man_val(16, n) >> 8; end
+                else begin
+                    i = 19'h40000 + n * bpp / 8;
+                    u_vram.mem[i] = u_vram.mem[i] | (man_val(bpp, n) << (8 - bpp - (n % (8 / bpp)) * bpp));
+                end
+            end
+            for (j = 39; j < 44; j = j + 1) for (i = 0; i < man_lb(bpp); i = i + 1) u_vram.mem[j * man_lb(bpp) + i] = 8'h00;
+            wr_cmd(16'h0000, 16'h0400, 3, 40, 5, 3, 8'h00, 8'h0C, 16'hFFFF, 0, 0, 8'h80);
+            wait_ce("BMXL");
+            ok = 0;
+            for (j = 0; j < 3; j = j + 1) for (i = 0; i < 5; i = i + 1)
+                if (man_get(bpp, 3 + i, 40 + j) !== man_val(bpp, j * 5 + i)) begin
+                    ok = ok + 1;
+                    if (ok <= 4) $display("    BMXL %0d bpp (%0d,%0d): %0h, esperado %0h", bpp, 3 + i, 40 + j, man_get(bpp, 3 + i, 40 + j), man_val(bpp, j * 5 + i));
+                end
+            if (man_get(bpp, 2, 40) !== 0 || man_get(bpp, 8, 40) !== 0 || man_get(bpp, 3, 43) !== 0) ok = ok + 1;
+            $display("  BMXL %0d bpp: %0d puntos mal", bpp, ok); man_e = man_e + ok;
+            // BMLX: el mismo rectangulo a 50000h; lo que sobra del ultimo byte no se toca
+            for (n = 0; n < 64; n = n + 1) u_vram.mem[19'h50000 + n] = 8'hBB;
+            wr_cmd(3, 40, 16'h0000, 16'h0500, 5, 3, 8'h00, 8'h0C, 16'hFFFF, 0, 0, 8'h90);
+            wait_ce("BMLX");
+            ok = 0;
+            for (n = 0; n < 15; n = n + 1) if (man_lin(bpp, 19'h50000, n) !== man_val(bpp, n)) begin
+                ok = ok + 1;
+                if (ok <= 4) $display("    BMLX %0d bpp punto %0d: %0h, esperado %0h", bpp, n, man_lin(bpp, 19'h50000, n), man_val(bpp, n));
+            end
+            nb = (bpp == 16) ? 30 : (15 * bpp + 7) / 8;
+            if (u_vram.mem[19'h50000 + nb] !== 8'hBB) begin ok = ok + 1; $display("    BMLX %0d bpp: escribe de mas", bpp); end
+            if (bpp < 8 && (15 % (8 / bpp)) != 0) begin
+                b = u_vram.mem[19'h50000 + nb - 1];
+                if ((b & ((1 << (8 - (15 % (8 / bpp)) * bpp)) - 1)) !== (8'hBB & ((1 << (8 - (15 % (8 / bpp)) * bpp)) - 1))) begin
+                    ok = ok + 1; $display("    BMLX %0d bpp: toca el resto del ultimo byte (%02h)", bpp, b);
+                end
+            end
+            $display("  BMLX %0d bpp: %0d fallos", bpp, ok); man_e = man_e + ok;
+        end
+    endtask
+    task man_blit;
+        integer i, n;
+        reg [7:0] r;
+        begin
+            // LMCM y POINT a 4 bpp con DX = 3 (no cuenta): puntos 2..5 de la linea 20 = 3, 4, 5, 6
+            wr_reg(6'd6, 8'h81);
+            for (i = 0; i < 128; i = i + 1) u_vram.mem[20 * 128 + i] = {4'((2*i + 1) & 15), 4'((2*i + 2) & 15)};
+            wr_cmd(2, 20, 3, 0, 4, 1, 8'h00, 8'h0C, 16'hFFFF, 0, 0, 8'h30);
+            wait_tr("LMCM4"); rd_port(4'd2, r); man_chk("LMCM 4bpp 0", r, 8'h34);
+            wait_tr("LMCM4"); rd_port(4'd2, r); man_chk("LMCM 4bpp 1", r, 8'h56);
+            wait_ce("LMCM4");
+            wr_cmd(5, 20, 3, 0, 1, 1, 8'h00, 8'h0C, 16'hFFFF, 0, 0, 8'hD0);
+            wait_tr("POINT4"); rd_port(4'd2, r); man_chk("POINT 4bpp CD7-4", r & 8'hF0, 8'h60);
+            wait_ce("POINT4");
+            // y a 2 bpp con DX = 1: puntos 1..4 de la linea 20 (64 bytes por linea)
+            wr_reg(6'd6, 8'h80);
+            for (i = 0; i < 64; i = i + 1) u_vram.mem[20 * 64 + i] = 8'b00_01_10_11;   // 0,1,2,3,0,1,2,3...
+            wr_cmd(1, 20, 1, 0, 4, 1, 8'h00, 8'h0C, 16'hFFFF, 0, 0, 8'h30);
+            wait_tr("LMCM2"); rd_port(4'd2, r); man_chk("LMCM 2bpp", r, 8'b01_10_11_00);
+            wait_ce("LMCM2");
+            // TP con WM parcial (8 bpp): destino 55h, LMMV FC = F0h, WM = 0F0Fh, TP + copia -> 50h
+            wr_reg(6'd6, 8'h82);
+            for (i = 0; i < 8; i = i + 1) u_vram.mem[30 * 256 + i] = 8'h55;
+            wr_cmd(0, 0, 0, 30, 8, 1, 8'h00, 8'h1C, 16'h0F0F, 16'hF0F0, 0, 8'h20);
+            wait_ce("TPWM");
+            for (i = 0; i < 8; i = i + 1) man_chk("TP con WM", u_vram.mem[30 * 256 + i], 8'h50);
+            // BMLL hacia - (DIX = DIY = 1): 1007h..1000h -> 2007h..2000h
+            for (i = 0; i < 8; i = i + 1) begin u_vram.mem[19'h1000 + i] = 8'hA0 + i; u_vram.mem[19'h2000 + i] = 8'h00; end
+            u_vram.mem[19'h1FFF] = 8'h77; u_vram.mem[19'h2008] = 8'h77;
+            wr_cmd(16'h0007, 16'h0010, 16'h0007, 16'h0020, 8, 0, 8'h0C, 8'h0C, 16'hFFFF, 0, 0, 8'hA0);
+            wait_ce("BMLL-");
+            for (i = 0; i < 8; i = i + 1) man_chk("BMLL hacia -", u_vram.mem[19'h2000 + i], 8'hA0 + i);
+            man_chk("BMLL antes", u_vram.mem[19'h1FFF], 8'h77);
+            man_chk("BMLL despues", u_vram.mem[19'h2008], 8'h77);
+            man_bmx(2, 8'h80); man_bmx(4, 8'h81); man_bmx(8, 8'h82); man_bmx(16, 8'h83);
+            $display("  blitter: %0d fallos", man_e);
+        end
+    endtask
+    task man_ports;
+        integer e0;
+        reg [7:0] r;
+        begin
+            e0 = man_e;
+            // P#6 b2 = fin de orden: 0 mientras la orden esta en marcha
+            wr_reg(6'd6, 8'h82);
+            wr_port(4'd6, 8'h07);
+            wr_cmd(0, 0, 0, 100, 256, 100, 8'h00, 8'h0C, 16'hFFFF, 16'h1111, 0, 8'h20);
+            if (!dut.STATUS.CE) begin $display("ERROR MAN: la orden ya ha acabado"); man_e = man_e + 1; end
+            rd_port(4'd6, r); man_chk("P#6 CE en marcha", r & 8'h04, 8'h00);
+            wait_ce("P6CE");
+            rd_port(4'd6, r); man_chk("P#6 CE al acabar", r & 8'h04, 8'h04);
+            wr_port(4'd6, 8'h04);
+            rd_port(4'd6, r); man_chk("P#6 CE borrada", r & 8'h04, 8'h00);
+            // IEHM: HI en todas las lineas
+            wr_reg(6'd11, 8'h80); wr_reg(6'd12, 8'h00);
+            wait_vs(1); man_hi = 0; man_hi_on = 1; wait_vs(1); man_hi_on = 0;
+            $display("  IEHM: %0d HI en un cuadro", man_hi);
+            if (man_hi < 200) begin $display("ERROR MAN IEHM: %0d HI", man_hi); man_e = man_e + 1; end
+            wr_reg(6'd11, 8'h00);
+            wait_vs(1); man_hi = 0; man_hi_on = 1; wait_vs(1); man_hi_on = 0;
+            if (man_hi != 1) begin $display("ERROR MAN IEHM = 0: %0d HI (una por cuadro)", man_hi); man_e = man_e + 1; end
+            wr_port(4'd6, 8'h07);
+            // SRS: P#7 no se borra (MCS sigue) y el reset dura hasta SRS = 0
+            wr_port(4'd7, 8'h01);
+            wr_port(4'd7, 8'h03);
+            repeat (200) @(posedge clk);
+            man_chk("SRS mantiene el reset", dut.rst_flag, 0);
+            wr_port(4'd7, 8'h01);
+            repeat (20) @(posedge clk);
+            man_chk("SRS = 0 suelta", dut.rst_flag, 1);
+            rd_port(4'd5, r); man_chk("MCS tras SRS", r & 8'h04, 8'h04);
+            wr_port(4'd7, 8'h00);
+            $display("  puertos: %0d fallos", man_e - e0);
+        end
+    endtask
+    // primer punto con DA del cuadro capturado
+    task man_origen(output integer dd, output integer ll);
+        integer li, di;
+        begin
+            dd = -1; ll = -1;
+            for (li = 0; li < 540 && ll < 0; li = li + 1)
+                for (di = 0; di < 1024 && ll < 0; di = di + 1) if (fb_da[li][di]) begin dd = di; ll = li; end
+        end
+    endtask
+    task man_imagen;
+        integer k, x, y, dd, ll, w, e0, fl;
+        begin
+            e0 = man_e;
+            for (k = 0; k < 64; k = k + 1) begin
+                palc[k] = {5'((k * 7 + 3) & 31), 5'((k * 11 + 5) & 31), 5'((k * 13 + 1) & 31)};
+                pal_set(k[5:0], palc[k][9:5], palc[k][14:10], palc[k][4:0]);
+            end
+            wr_reg(6'd15, 8'h05); wr_reg(6'd17, 8'h00); wr_reg(6'd18, 8'h00); wr_reg(6'd19, 8'h00); wr_reg(6'd20, 8'h00);
+            wr_reg(6'd7, 8'h00); wr_reg(6'd8, 8'hC2);
+            // BP6 con YAE = 1 (R#13 = 20h): YAE no cuenta; el 0 es la entrada 0
+            for (y = 0; y < 212; y = y + 1) for (x = 0; x < 256; x = x + 1) u_vram.mem[y * 256 + x] = (x + y) & 8'h3F;
+            wr_reg(6'd13, 8'h20); wr_reg(6'd6, 8'h82);
+            wait_vs(2); capture_frame; man_origen(dd, ll);
+            w = 0;
+            for (y = 0; y < 212; y = y + 1) for (x = 0; x < 256; x = x + 1) if (fb[ll + y][dd + x] !== palc[(x + y) & 63]) begin
+                w = w + 1; if (w <= 4) $display("    BP6 (%0d,%0d): %04h, esperado %04h", x, y, fb[ll + y][dd + x], palc[(x + y) & 63]);
+            end
+            $display("  BP6 con YAE, color 0 = entrada 0: %0d puntos mal", w); man_e = man_e + w;
+            // BD8: el byte 0 negro (R#15 = 5 no es negro)
+            for (y = 0; y < 212; y = y + 1) for (x = 0; x < 256; x = x + 1) u_vram.mem[y * 256 + x] = 8'h00;
+            wr_reg(6'd13, 8'h40);
+            wait_vs(2); capture_frame; man_origen(dd, ll);
+            w = 0;
+            for (y = 0; y < 212; y = y + 1) for (x = 0; x < 256; x = x + 1) if (fb[ll + y][dd + x] !== 15'h0) w = w + 1;
+            $display("  BD8 con el byte 0: %0d puntos no negros", w); man_e = man_e + w;
+            wr_reg(6'd13, 8'h00);
+            // R256: SCAY = 256 con R256 -> se ve la pagina 1 (lineas 256..), no la 0
+            for (y = 0; y < 512; y = y + 1) for (x = 0; x < 128; x = x + 1) u_vram.mem[y * 128 + x] = (y < 256) ? 8'h22 : 8'h33;
+            wr_reg(6'd6, 8'h81);
+            wait_vs(1); wr_reg(6'd18, 8'h41); wr_reg(6'd17, 8'h00);
+            wait_vs(2); capture_frame; man_origen(dd, ll);
+            w = 0;
+            for (y = 0; y < 212; y = y + 1) for (x = 0; x < 256; x = x + 1) if (fb[ll + y][dd + x] !== palc[3]) w = w + 1;
+            $display("  R256 con SCAY = 256: %0d puntos que no son de la pagina 1", w); man_e = man_e + w;
+            wr_reg(6'd18, 8'h00); wr_reg(6'd17, 8'h00);
+            $display("  imagen: %0d fallos", man_e - e0);
+        end
+    endtask
+`ifndef TB_SIN_P1
+    // P1: capa A = patron 0 de color 1, capa B = patron 0 de color 2 (las tablas de nombres a 0); sprite 0
+    // (patron 0, color 1, paleta 1 = entrada 17)
+    task man_p1_caso(input [8*16-1:0] what, input [7:0] r27, input integer px0, input integer py0);
+        integer x, y, dd, ll, w, b;
+        begin
+            wr_reg(6'd27, r27);
+            wait_vs(2); capture_frame; man_origen(dd, ll);
+            w = 0;
+            for (y = 0; y < 212; y = y + 1) for (x = 0; x < 256; x = x + 1) begin
+                b = (px0 != 0 && x >= px0) || (py0 != 0 && y >= py0);
+                if (fb[ll + y][dd + x] !== (b ? palc[2] : palc[1])) begin
+                    w = w + 1; if (w <= 4) $display("    P1 %0s (%0d,%0d): %04h, esperado %0s", what, x, y, fb[ll + y][dd + x], b ? "B" : "A");
+                end
+            end
+            $display("  P1 R#27 = %02h (%0s): %0d puntos mal", r27, what, w); man_e = man_e + w;
+        end
+    endtask
+    task man_p1;
+        integer k, x, y, dd, ll, fy, e0;
+        begin
+            e0 = man_e;
+            palc[17] = 15'h7FFF; pal_set(6'd17, 5'h1F, 5'h1F, 5'h1F);
+            wr_reg(6'd6, 8'h05); wr_reg(6'd7, 8'h00); wr_reg(6'd8, 8'hC2); wr_reg(6'd13, 8'h00);
+            for (k = 17; k <= 24; k = k + 1) wr_reg(k[5:0], 8'h00);
+            wr_reg(6'd25, 8'h00); wr_reg(6'd27, 8'h00);
+            // tablas de nombres (7C000h-7FFFFh) a 0, por P#0
+            wr_reg(6'd0, 8'h00); wr_reg(6'd1, 8'hC0); wr_reg(6'd2, 8'h07);
+            for (k = 0; k < 16384; k = k + 1) wr_port(4'd0, 8'h00);
+            // patron 0 de A (16 x 16, tambien el del sprite) a 1 y de B a 2
+            wr_cmd(0, 0, 0, 0, 16, 16, 8'h00, 8'h0C, 16'hFFFF, 16'h1111, 0, 8'h20); wait_ce("P1A");
+            wr_cmd(0, 0, 512, 0, 8, 8, 8'h00, 8'h0C, 16'hFFFF, 16'h2222, 0, 8'h20); wait_ce("P1B");
+            // sprites: todos ocultos (PR0)
+            wr_reg(6'd0, 8'h00); wr_reg(6'd1, 8'hFE); wr_reg(6'd2, 8'h03);
+            for (k = 0; k < 125; k = k + 1) begin wr_port(4'd0, 8'h00); wr_port(4'd0, 8'h00); wr_port(4'd0, 8'h00); wr_port(4'd0, 8'h10); end
+            man_p1_caso("sin zonas", 8'h00, 0, 0);
+            man_p1_caso("PRX = 2", 8'h02, 128, 0);
+            man_p1_caso("PRY = 2", 8'h08, 0, 128);
+            man_p1_caso("PRX = PRY = 1", 8'h05, 64, 64);
+            // sprite 0 en Y = 10, X = 20, paleta 1, delante: se ve desde la linea 11
+            wr_reg(6'd27, 8'h00);
+            wr_reg(6'd0, 8'h00); wr_reg(6'd1, 8'hFE); wr_reg(6'd2, 8'h03);
+            wr_port(4'd0, 8'd10); wr_port(4'd0, 8'h00); wr_port(4'd0, 8'd20); wr_port(4'd0, 8'h40);
+            wr_reg(6'd8, 8'h82);
+            wait_vs(2); capture_frame; man_origen(dd, ll);
+            fy = -1; for (y = 0; y < 40 && fy < 0; y = y + 1) if (fb[ll + y][dd + 25] === palc[17]) fy = y;
+            $display("  sprite con Y = 10: primera linea %0d (manual: Y + 1 = 11)", fy);
+            if (fy != 11) man_e = man_e + 1;
+            if (fb[ll + 11][dd + 19] !== palc[1] || fb[ll + 11][dd + 20] !== palc[17] || fb[ll + 11][dd + 35] !== palc[17] || fb[ll + 11][dd + 36] !== palc[1]) begin
+                $display("ERROR MAN sprite: X mal (19..36: %04h %04h %04h %04h)", fb[ll + 11][dd + 19], fb[ll + 11][dd + 20], fb[ll + 11][dd + 35], fb[ll + 11][dd + 36]);
+                man_e = man_e + 1;
+            end
+            wr_reg(6'd8, 8'hC2);
+            $display("  P1: %0d fallos", man_e - e0);
+        end
+    endtask
+`endif
+    // ------------------------------------------------------------------
+    // +BARB1=1 (27-11-2026): la pantalla 4 de PROTEST en la placa (barras fijas en B1, R256, scroll Y que
+    // sube) saca una raya corta a la izquierda en el borde de arriba y en el de abajo de la zona que se
+    // mueve. B1 BP6 (XIMM 256), fila y punto x de la imagen: (y + x / 16) & 63. Barras: arriba 32, abajo
+    // desde la 180; SCAY = 50 con R256. Se miran todos los puntos y se cuentan los mal por linea.
+    // ------------------------------------------------------------------
+    integer barb1_arg = 0;
+    task barb1_test;
+        integer k, x, y, dd, ll, w, ex, ey, wl, s;
+        reg [7:0] r;
+        begin
+            $display("---- BARB1: barras fijas en B1 con R256 (pantalla 4 de PROTEST) ----");
+            pro_sel(8'hBF); wr_port(4'd3, 8'h50); wr_port(4'd3, 8'h52);
+            for (k = 0; k < 64; k = k + 1) begin
+                palc[k] = {5'((k * 7 + 3) & 31), 5'((k * 11 + 5) & 31), 5'((k * 13 + 1) & 31)};
+                pal_set(k[5:0], palc[k][9:5], palc[k][14:10], palc[k][4:0]);
+            end
+            for (y = 0; y < 256; y = y + 1) for (x = 0; x < 256; x = x + 1) u_vram.mem[y * 256 + x] = (y + x / 16) & 8'h3F;
+            wr_reg(6'd13, 8'h00); wr_reg(6'd15, 8'h00); wr_reg(6'd7, 8'h00); wr_reg(6'd8, 8'hC0);
+            wr_reg(6'd19, 8'h00); wr_reg(6'd20, 8'h00); wr_reg(6'd6, 8'h82);
+            pro_ext(8'd16, 8'd32); pro_ext(8'd17, 8'd0); pro_ext(8'd18, 8'd180); pro_ext(8'd19, 8'd0);
+            pro_ext(8'd20, 8'h01);
+            wr_reg(6'd18, 8'h40);
+            for (s = 0; s < 2; s = s + 1) begin
+                wait_vs(1); wr_reg(6'd17, s ? 8'd50 : 8'd0);
+                wait_vs(2); capture_frame; man_origen(dd, ll);
+                w = 0;
+                for (y = 0; y < 212; y = y + 1) begin
+                    wl = 0;
+                    for (x = 0; x < 256; x = x + 1) begin
+                        ex = x; ey = (y < 32 || y >= 180) ? y : ((y + (s ? 50 : 0)) & 255);
+                        if (fb[ll + y][dd + x] !== palc[(ey + ex / 16) & 63]) begin
+                            wl = wl + 1;
+                            if (wl <= 3) $display("    scroll %0d (%0d,%0d): sale %04h, esperado %04h (fila %0d)", s ? 50 : 0, x, y, fb[ll + y][dd + x], palc[(ey + ex / 16) & 63], ey);
+                        end
+                    end
+                    if (wl) $display("  scroll %0d, linea %0d: %0d puntos mal", s ? 50 : 0, y, wl);
+                    w = w + wl;
+                end
+                $display("  barras B1, scroll %0d: %0d puntos mal", s ? 50 : 0, w);
+                if (w) nerr = nerr + 1;
+            end
+            pro_ext(8'd20, 8'h00); wr_reg(6'd17, 8'h00); wr_reg(6'd18, 8'h00);
+            if (nerr == 0) $display("BARB1_OK");
+        end
+    endtask
+
+    // ------------------------------------------------------------------
+    // +V9T1=1 (27-11-2026): la primera pantalla de V9TEST (B1 256x212 4 bpp, R#15 = 0, la paleta de 16 por
+    // R#14/P#1, fondo del color 1 y 16 barras). En la placa (sola 0.6) la barra 0 y el borde salian azules.
+    // ------------------------------------------------------------------
+    integer v9t1_arg = 0;
+    reg [7:0] v9t_pal [0:47];
+    task v9t1_test;
+        integer k, x, y, dd, ll;
+        begin
+            $display("---- V9T1: primera pantalla de V9TEST ----");
+            v9t_pal = '{0,0,0, 0,0,16, 0,16,0, 0,16,16, 16,0,0, 16,0,16, 16,8,0, 24,24,24,
+                        12,12,12, 0,0,31, 0,31,0, 0,31,31, 31,0,0, 31,0,31, 31,31,0, 31,31,31};
+            wr_port(4'd7, 8'h00);
+            wr_reg(6'd8, 8'h42); wr_reg(6'd15, 8'h00); wr_reg(6'd16, 8'h00);
+            for (k = 17; k <= 24; k = k + 1) wr_reg(k[5:0], 8'h00);
+            wr_reg(6'd6, 8'h81); wr_reg(6'd7, 8'h00); wr_reg(6'd13, 8'h00);
+            wr_reg(6'd14, 8'h00);
+            for (k = 0; k < 48; k = k + 1) wr_port(4'd1, v9t_pal[k]);
+            for (y = 0; y < 212; y = y + 1) for (x = 0; x < 128; x = x + 1)
+                u_vram.mem[y * 128 + x] = (y >= 26 && y < 80) ? {4'(x / 8), 4'(x / 8)} : 8'h11;
+            wr_reg(6'd8, 8'hC2);
+            wait_vs(3); capture_frame; man_origen(dd, ll);
+            $display("  imagen desde (%0d,%0d)", dd, ll);
+            for (k = 0; k < 16; k = k + 1) $display("  barra %0d: %04h", k, fb[ll + 40][dd + k * 16 + 8]);
+            $display("  fondo (color 1): %04h", fb[ll + 100][dd + 100]);
+            $display("  borde: %04h (izquierda) %04h (arriba)", fb[ll + 100][dd - 4], fb[ll - 4][dd + 100]);
+        end
+    endtask
+
+    // +V9T2=1 (27-11-2026): V9PAL2 en la placa: tras el reset por P#7 del final de V9TEST (SRS = 1 y 0), la
+    // primera paleta deja en la entrada 0 el azul de la 1; las siguientes salen bien. Con el tiempo de un OUT
+    // del Z80 (zout). Caso A tres veces: tras el reset, otra vez y otra vez.
+    integer v9t2_arg = 0;
+    task v9t2_test;
+        integer k, c;
+        reg [7:0] r;
+        begin
+            $display("---- V9T2: la paleta tras el reset por P#7 ----");
+            v9t_pal = '{0,0,0, 0,0,16, 0,16,0, 0,16,16, 16,0,0, 16,0,16, 16,8,0, 24,24,24,
+                        12,12,12, 0,0,31, 0,31,0, 0,31,31, 31,0,0, 31,0,31, 31,31,0, 31,31,31};
+            zout(4'd7, 8'h02); zout(4'd7, 8'h00);
+            for (c = 0; c < 3; c = c + 1) begin
+                zout(4'd4, 8'd14); zout(4'd3, 8'h00);
+                for (k = 0; k < 12; k = k + 1) zout(4'd1, 8'h1F);
+                zout(4'd4, 8'd14); zout(4'd3, 8'h00);
+                for (k = 0; k < 48; k = k + 1) zout(4'd1, v9t_pal[k]);
+                zout(4'd4, 8'd14); zout(4'd3, 8'h00);
+                $write("  caso %0d:", c);
+                for (k = 0; k < 12; k = k + 1) begin rd_port(4'd1, r); repeat (zgap) @(posedge clk); $write(" %02h", r & 8'h1F); end
+                $write("\n");
+            end
+        end
+    endtask
+
+    // +V9T3=1 (27-11-2026): V9PAL3 caso G con el ciclo de E/S del Z80 de verdad: la direccion y el dato
+    // 20 ciclos antes, CSW_n abajo 45 ciclos (400 ns a 3,58 MHz) o hasta que suelte WAIT, 300 ciclos entre
+    // uno y otro. Reset por P#7 (02h, 00h), blanco, 01 02 03 / 04 05 06 y lectura de las entradas 0-3.
+    integer v9t3_arg = 0;
+    task zwr(input [3:0] p, input [7:0] d);
+        integer k;
+        begin
+            @(posedge clk); mode <= p; cd_in <= d;
+            repeat (20) @(posedge clk);
+            csw_n <= 1'b0;
+            k = 0;
+            while (k < 45 || !wait_n) begin @(posedge clk); k = k + 1; end
+            csw_n <= 1'b1;
+            repeat (300) @(posedge clk);
+        end
+    endtask
+    task zrd(input [3:0] p, output [7:0] d);
+        integer k;
+        begin
+            @(posedge clk); mode <= p;
+            repeat (20) @(posedge clk);
+            csr_n <= 1'b0;
+            k = 0;
+            while (k < 45 || !wait_n) begin @(posedge clk); k = k + 1; end
+            d = cd_out;
+            csr_n <= 1'b1;
+            repeat (300) @(posedge clk);
+        end
+    endtask
+    task v9t3_test;
+        integer k, c;
+        reg [7:0] r;
+        begin
+            $display("---- V9T3: caso G de V9PAL3 con el ciclo del Z80 ----");
+            for (c = 0; c < 3; c = c + 1) begin
+                if (c < 2) begin zwr(4'd7, 8'h02); zwr(4'd7, 8'h00); end
+                zwr(4'd4, 8'd14); zwr(4'd3, 8'h00);
+                for (k = 0; k < 12; k = k + 1) zwr(4'd1, 8'h1F);
+                zwr(4'd4, 8'd14); zwr(4'd3, 8'h00);
+                for (k = 1; k <= 6; k = k + 1) zwr(4'd1, k[7:0]);
+                zwr(4'd4, 8'd14); zwr(4'd3, 8'h00);
+                $write("  vuelta %0d (%0s):", c, c < 2 ? "con reset" : "sin reset");
+                for (k = 0; k < 12; k = k + 1) begin zrd(4'd1, r); $write(" %02h", r & 8'h1F); end
+                $write("\n");
+            end
+        end
+    endtask
+
+    task man_test;
+        begin
+            $display("---- MAN: arreglos de la revision contra el manual de Yamaha ----");
+            man_e = 0;
+            man_blit;
+            man_imagen;
+`ifndef TB_SIN_P1
+            man_p1;
+`endif
+            man_ports;      // el ultimo: el SRS deja los registros como tras el reset
+            if (man_e == 0) $display("MAN_OK"); else begin nerr = nerr + 1; $display("MAN_ERRORS %0d", man_e); end
+        end
+    endtask
+
+    // ------------------------------------------------------------------
     // +BDBP=1: los puntos transparentes de un modo de paleta despues de un modo
     // de color directo. En BP4 el indice 0 es transparente (T9990_BITMAP: PRI) y
     // el selector saca ahi la salida de T9990_COLOR_DECODE si su bit 15 es 0, si
@@ -1511,9 +2923,9 @@ module tb_t9990_core;
             calibrate(d0, l0);
             if (l0 < 0) begin $display("ERROR BDBP %0s: no encuentro el bitmap", what); e = -1; end
             else begin
-                e = bdbp_errs(5, 1);
-                $display("  BDBP %0s: imagen desde el punto %0d linea %0d; %0d puntos de indice 0 (de 43200) distintos del fondo (R#15 = 5: %04h)",
-                         what, d0, l0, e, palc[5]);
+                e = bdbp_errs(0, 1);   // 25-11-2026: el color 0 es la entrada 0 (manual p. 17), no R#15
+                $display("  BDBP %0s: imagen desde el punto %0d linea %0d; %0d puntos de indice 0 (de 43200) distintos de la entrada 0 (%04h; R#15 = 5)",
+                         what, d0, l0, e, palc[0]);
             end
         end
     endtask
@@ -1555,8 +2967,9 @@ module tb_t9990_core;
         integer k;
         begin pal_idx = -1; for (k = 15; k >= 0; k = k - 1) if (palc[k] === c) pal_idx = k; end
     endfunction
+    integer hpos_bad = 0;
     task hpos_case(input string what, input [7:0] r6, input integer bd16, input integer w);
-        integer x, y, li, di, d_first, d_last, l_first, nda, v [0:3];
+        integer x, y, li, di, d_first, d_last, l_first, nda, nbad, v [0:3];
         begin
             for (y = 0; y < 4; y = y + 1) for (x = 0; x < w; x = x + 1) begin
                 if (bd16) begin
@@ -1577,6 +2990,15 @@ module tb_t9990_core;
             $display("  HPOS %0s: imagen desde el punto %0d (%0d puntos) linea %0d; los cuatro primeros puntos son %0s %0d %0d %0d %0d, el ultimo %0d",
                      what, d_first, nda, l_first, bd16 ? "X" : "el indice (X mod 16)", v[0], v[1], v[2], v[3],
                      bd16 ? (fb[l_first][d_last] & 10'h3FF) : pal_idx(fb[l_first][d_last]));
+            // (25-11-2026) en BD16, todos los puntos de las 4 lineas del bitmap: el punto i de la imagen tiene
+            // que ser el X = i (lo que dejaba ver el fallo de B2 a 16 bpp en toda la linea, no solo al principio)
+            if (bd16) begin
+                nbad = 0;
+                for (y = 0; y < 4; y = y + 1) for (x = 0; x < nda; x = x + 1)
+                    if ((fb[l_first + y][d_first + x] & 10'h3FF) !== x) nbad = nbad + 1;
+                $display("  HPOS %0s: %0d puntos distintos de su X en las 4 lineas (%0d puntos)", what, nbad, 4 * nda);
+                if (nbad != 0) hpos_bad = hpos_bad + 1;
+            end
         end
     endtask
     task hpos_test;
@@ -1597,6 +3019,7 @@ module tb_t9990_core;
             hpos_case("B2 BD16", 8'h97, 1, 512);
             hpos_case("B4 BP4 ", 8'hA9, 0, 1024);
             wr_port(4'd7, 8'h00);
+            if (hpos_bad == 0) $display("HPOS_BD16_OK"); else $display("HPOS_BD16_ERRORS %0d", hpos_bad);
             $display("HPOS_DONE");
         end
     endtask
@@ -1982,7 +3405,7 @@ module tb_t9990_core;
     // ------------------------------------------------------------------
     integer r6 = 0, r7 = 0, r16 = 0, mcs_arg = 0, nframes = 3, k, wd, gdh, gdv, gtot, glin;
     integer p2pal_arg = 0;
-    integer blit_arg = 0, ports_arg = 0, eor_arg = 0, r16t_arg = 0, palt_arg = 0, replay_arg = 0, ch0_arg = 0, slots, hpos_arg = 0, r16chg_arg = 0, bdbp_arg = 0, b6t_arg = 0;
+    integer blit_arg = 0, ports_arg = 0, eor_arg = 0, r16t_arg = 0, palt_arg = 0, replay_arg = 0, ch0_arg = 0, slots, hpos_arg = 0, r16chg_arg = 0, bdbp_arg = 0, b6t_arg = 0, man_arg = 0;
     string  vid_name;
     initial begin
         $timeformat(-9, 1, " ns", 0);      // el instante de la asercion de t9990_ram.sv sale en ns
@@ -1999,13 +3422,20 @@ module tb_t9990_core;
         if (!$value$plusargs("PALT=%d", palt_arg)) palt_arg = 0;
         if (!$value$plusargs("HPOS=%d", hpos_arg)) hpos_arg = 0;
         if (!$value$plusargs("BDBP=%d", bdbp_arg)) bdbp_arg = 0;
+        if (!$value$plusargs("MAN=%d", man_arg)) man_arg = 0;      // 25-11-2026: revision contra el manual
+        if (!$value$plusargs("BARB1=%d", barb1_arg)) barb1_arg = 0;    // 27-11-2026: pantalla 4 de PROTEST
+        if (!$value$plusargs("V9T1=%d", v9t1_arg)) v9t1_arg = 0;      // 27-11-2026: V9TEST pantalla 1
+        if (!$value$plusargs("V9T2=%d", v9t2_arg)) v9t2_arg = 0;      // 27-11-2026: la paleta tras SRS
+        if (!$value$plusargs("V9T3=%d", v9t3_arg)) v9t3_arg = 0;      // 27-11-2026: V9PAL3 caso G con el bus del Z80
         if (!$value$plusargs("B6T=%d", b6t_arg)) b6t_arg = 0;      // V9990B6
         if (!$value$plusargs("CMMC=%d", cmmc_arg)) cmmc_arg = 0;
         if (!$value$plusargs("CMMM=%d", cmmm_arg)) cmmm_arg = 0;
+        if (!$value$plusargs("PRO=%d", pro_arg)) pro_arg = 0;
+        if (!$value$plusargs("PROTEST=%d", protest_arg)) protest_arg = 0;
         if (!$value$plusargs("ORDEN=%d", orden_arg)) orden_arg = 0;
         if (!$value$plusargs("P2NOTR=%d", p2notr)) p2notr = 0;      // 1 = P#2 sin sondear TR (con +CMMC=1)
-        if (!$value$plusargs("YCC=%d", ycc_arg)) ycc_arg = 0;
-        if (!$value$plusargs("P2PAL=%d", p2pal_arg)) p2pal_arg = 0;  // V9990B6: P2 con dos paletas        // 1 = YJK, 2 = YUV, 3 = BD8 (calibracion) en B1
+        if (!$value$plusargs("YCC=%d", ycc_arg)) ycc_arg = 0;        // 1 = YJK, 2 = YUV, 3 = BD8 (calibracion) en B1
+        if (!$value$plusargs("P2PAL=%d", p2pal_arg)) p2pal_arg = 0;  // V9990B6: P2 con dos paletas
         if (!$value$plusargs("CH0=%d", ch0_arg)) ch0_arg = 0;
         if (!$value$plusargs("ACKDLY=%d", ackdly)) ackdly = 0;
         if ($value$plusargs("REPLAY=%s", rp_file)) replay_arg = 1;
@@ -2013,7 +3443,7 @@ module tb_t9990_core;
         ch0 = (ch0_arg != 0);
         if (blit_arg) r6 = 130;
         if (ycc_arg) r6 = 130;
-        if (cmmc_arg || cmmm_arg || orden_arg) r6 = 132;   // 84h: B, XIMM 512, 2 bpp (el test cambia CLRM)
+        if (cmmc_arg || cmmm_arg || orden_arg || pro_arg) r6 = 132;   // 84h: B, XIMM 512, 2 bpp (el test cambia CLRM)
         // VRAM de partida: patron (como el banco de la Zynq) salvo en el replay (openMSX arranca a 0)
         if (!replay_arg && !eor_arg && !hpos_arg) for (k = 0; k < 524288; k = k + 1) u_vram.mem[k] = (k * 7 + (k >> 8) * 13 + 5) & 8'hFF;
         $display("tb_t9990_core: ENABLE_PAL=%0d ENABLE_CURSOR_EOR=%0d ENABLE_R16=%0d R#6=%02h R#7=%02h R#16=%02h MCS=%0d frames=%0d ch0=%0d ackdly=%0d",
@@ -2043,8 +3473,14 @@ module tb_t9990_core;
         if (palt_arg)  palt_test;
         if (hpos_arg)  hpos_test;
         if (bdbp_arg)  bdbp_test;
+        if (man_arg)   man_test;
+        if (barb1_arg) barb1_test;
+        if (v9t1_arg)  v9t1_test;
+        if (v9t2_arg)  v9t2_test;
+        if (v9t3_arg)  v9t3_test;
         if (b6t_arg)   b6_test;
         if (cmmc_arg)  begin cmmc_test; if (p2notr) p2notr_extra; end
+        if (pro_arg)   pro_test;
         if (cmmm_arg)  cmmm_test;
         if (orden_arg) orden_test;
         if (ycc_arg)   ycc_test;
@@ -2054,7 +3490,7 @@ module tb_t9990_core;
             $display("registros tras el replay: R#6=%02h R#7=%02h R#8=%02h R#13=%02h RESO=%0d", dut.u_port.vdp_reg[6], dut.u_port.vdp_reg[7], dut.u_port.vdp_reg[8], dut.u_port.vdp_reg[13], reso);
             if (vram_out != "") vram_dump(vram_out);
         end
-        if (!blit_arg && !ports_arg && !eor_arg && !r16t_arg && !r16chg_arg && !palt_arg && !replay_arg && !hpos_arg && !bdbp_arg && !b6t_arg
+        if (!blit_arg && !ports_arg && !eor_arg && !r16t_arg && !r16chg_arg && !palt_arg && !replay_arg && !hpos_arg && !bdbp_arg && !b6t_arg && !man_arg && !barb1_arg && !v9t1_arg && !v9t2_arg && !v9t3_arg
             && !cmmc_arg && !cmmm_arg && !orden_arg && !ycc_arg && !p2pal_arg) begin
             if ($value$plusargs("VIDDUMP=%s", vid_name)) begin
                 vid_fh = $fopen(vid_name, "wb");

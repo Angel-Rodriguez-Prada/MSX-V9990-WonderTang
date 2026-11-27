@@ -299,6 +299,13 @@ module TNCART_BOARD_WT200B_TOP (
         TOP_BUS_PREWAIT_MEM_EN_NO_CASA_CON_ENABLE_MEM_WAIT u_prewait_mem_no_casa ();
     end
 
+    // V9990 Pro: los bancos 1-3 de la VRAM caen en 000000h-17FFFFh de la SDRAM (docs/pro-fase1.md), donde
+    // van el mapper, la megaROM y Nextor: la Pro solo con el V9990 solo (si no, no elabora)
+    if((CONFIG::ENABLE_PRO != 0) && ((CONFIG::ENABLE_RAM != CONFIG::DISABLE) || (CONFIG::ENABLE_NEXTOR != CONFIG::DISABLE) ||
+                                     (CONFIG::ENABLE_MEGAROM != CONFIG::DISABLE))) begin
+        TOP_LA_PRO_NO_PUEDE_IR_CON_MAPPER_NI_NEXTOR_NI_MEGAROM u_pro_no_casa ();
+    end
+
     /***************************************************************
      * SDRAM
      ***************************************************************/
@@ -507,9 +514,11 @@ module TNCART_BOARD_WT200B_TOP (
     end
     endgenerate
 
+    wire [39:0] pro_capa;       // V9990 Pro (fase 5): escrituras de la capa transparente (CLK_BASE)
     BOARD_REV1_TMDS_OUT #(
         .HSCN_SALIDA    (CONFIG::HSCN_SALIDA),
-        .TEXTO          (CONFIG::ENABLE_TEXTO)
+        .TEXTO          (CONFIG::ENABLE_TEXTO),
+        .CAPA           (CONFIG::ENABLE_PRO_CAPA)
     ) u_tmds (
         .RESET_n,
         .IN             (VideoTmds),
@@ -522,7 +531,9 @@ module TNCART_BOARD_WT200B_TOP (
         .TMDS_DATAN     (tmds_data_n),
         .TX_VRAM_A      (tx_vram_a),
         .TX_VRAM_D      (tx_vram_d),
-        .TX_SOMBRA      (tx_sombra)
+        .TX_SOMBRA      (tx_sombra),
+        .CAPA_CLK       (CLK_BASE),
+        .CAPA_IN        (pro_capa)
     );
 
     /***************************************************************
@@ -550,7 +561,8 @@ module TNCART_BOARD_WT200B_TOP (
         .FLASH_SCLK     (mspi_sclk),
         .FLASH_MOSI     (mspi_mosi),
         .FLASH_MISO     (mspi_miso),
-        .FLASH_CS_n     (mspi_cs)
+        .FLASH_CS_n     (mspi_cs),
+        .PRO_CAPA       (pro_capa)
     );
 
 endmodule

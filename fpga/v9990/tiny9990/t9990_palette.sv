@@ -46,7 +46,7 @@ module T9990_PALETTE #(
     T9990_PALETTE_IF.PAL    PAL,
 
     input wire              START,
-    input wire [5:0]        PA,
+    input wire [7:0]        PA,         // V9990 Pro 0.5: 8 bits (paleta de 256)
     input wire [0:0]        PRI,
     output reg [15:0]       OUT,
 
@@ -55,7 +55,7 @@ module T9990_PALETTE #(
     input wire              EOR_IN,     // V9990TANG: EOR del cursor, alineado con PA/PRI
     output reg              EOR_OUT     // V9990TANG: EOR alineado con el color de OUT
 );
-    reg [5:0] p_addr;
+    reg [7:0] p_addr;
     reg [15:0] p_data;
 
     T9990_PALETTE_REG u_reg (
@@ -126,7 +126,7 @@ module T9990_PALETTE #(
         end
         else if(DCLK_EN) begin
             OUT[14:0] <= p_color[14:0];
-            OUT[15] <= (pri_entry[$bits(PA)]) ? 1 : p_color[15];
+            OUT[15] <= pri_entry[$bits(PA)];   // 25-11-2026: el YS de la entrada solo va a /YS (manual p. 20-28), no transparenta
             pri_index <= pri_index + 1'd1;
 
             p_addr <= buffer[pa_index][$bits(PA)-1:0];
@@ -159,21 +159,21 @@ module T9990_PALETTE_REG (
 
     // P#1 WRITE
     input wire          W_STROBE,
-    input wire [5:0]    W_ADDR,
+    input wire [7:0]    W_ADDR,
     input wire [1:0]    W_PTR,
     input wire [5:0]    W_DATA,
     output reg          W_ACK,
 
     // P#1 READ
     input wire          R_STROBE,
-    input wire [5:0]    R_ADDR,
+    input wire [7:0]    R_ADDR,
     input wire [1:0]    R_PTR,
     output wire [5:0]   R_DATA,
     output reg          R_ACK,
 
     // PIXEL
     input wire          P_EN,
-    input wire [5:0]    P_ADDR,
+    input wire [7:0]    P_ADDR,
     output wire [15:0]  P_DATA
 );
     /***************************************************************
@@ -194,77 +194,80 @@ module T9990_PALETTE_REG (
     assign R_DATA = (ptr == T9990_REG::PLTP_R) ? r_data_r :
                     (ptr == T9990_REG::PLTP_G) ? {1'b0, r_data_g} : {1'b0,r_data_b};    // MSXimus Z 18/10/2026: era PLTP_R dos veces (leer G por P#1 devolvia B)
 
-    always_ff @(posedge CLK) begin
-        if(!RESET_n) begin
-            ptr <= 0;
-        end
-        else if(!P_EN && !W_STROBE && R_STROBE) begin
-            ptr <= R_PTR;
-        end
-    end
-
     /***************************************************************
-     * ライト制御
+     * P#1: escritura y lectura de la CPU por el puerto B
+     *
+     * V9990B6 (27-11-2026): en la placa, tras un reset, escribir la entrada 1 dejaba restos en la entrada 0
+     * (la direccion de lectura que deja el reset); la simulacion no lo veia. Antes la direccion del puerto B
+     * se elegia en el ultimo momento (WREB ? W_ADDR : R_ADDR) y volvia a R_ADDR en el mismo flanco en que se
+     * cerraba la escritura. Ahora la direccion y el dato salen de registros que se cargan un ciclo antes de
+     * WREB y no cambian hasta la operacion siguiente; WREB dura un ciclo. La lectura tarda un ciclo mas
+     * (R_ACK un ciclo despues). El puerto A (la imagen) no cambia.
+     *  escritura: c0 carga dir./dato y W_ACK; c1 sube WREB; c2 escribe (flanco) y baja WREB; c3 libre
+     *  lectura:   c0 carga dir.; c1 la memoria la toma (flanco); c2 R_ACK con DOB ya valido
      ***************************************************************/
-    // ライトイネーブル
+    logic [7:0] adb;            // la direccion del puerto B, registrada
+    logic [5:0] dib;            // el dato, registrado
+    logic [1:0] w_sel;
+    logic [1:0] paso;           // 0 = libre
+    logic       leyendo;
+
     logic dpb_r_wreb;
     logic dpb_g_wreb;
     logic dpb_b_wreb;
 
-    // R/W アドレス
-    wire [5:0] adb = (dpb_r_wreb | dpb_g_wreb | dpb_b_wreb) ? W_ADDR : R_ADDR;
-
     always_ff @(posedge CLK) begin
         if(!RESET_n) begin
+            adb <= 0;
+            dib <= 0;
+            w_sel <= 0;
+            paso <= 0;
+            leyendo <= 0;
+            ptr <= 0;
             dpb_r_wreb <= 0;
             dpb_g_wreb <= 0;
             dpb_b_wreb <= 0;
+            W_ACK <= 0;
+            R_ACK <= 0;
         end
-
-        // P#1 WRITE
-        else if(!P_EN && W_STROBE) begin
-            dpb_r_wreb <= W_PTR == T9990_REG::PLTP_R;
-            dpb_g_wreb <= W_PTR == T9990_REG::PLTP_G;
-            dpb_b_wreb <= W_PTR == T9990_REG::PLTP_B;
-        end
-
         else begin
+            W_ACK <= 0;
+            R_ACK <= 0;
             dpb_r_wreb <= 0;
             dpb_g_wreb <= 0;
             dpb_b_wreb <= 0;
-        end
-    end
-
-    /***************************************************************
-     * ACK
-     ***************************************************************/
-    always_ff @(posedge CLK) begin
-        if(!RESET_n) begin
-            W_ACK <= 0;
-            R_ACK <= 0;
-        end
-
-        // PIXEL を優先
-        if(P_EN) begin
-            W_ACK <= 0;
-            R_ACK <= 0;
-        end
-
-        // P#1 WRITE
-        else if(W_STROBE) begin
-            W_ACK <= 1;
-            R_ACK <= 0;
-        end
-
-        // P#1 READ
-        else if(R_STROBE) begin
-            W_ACK <= 0;
-            R_ACK <= 1;
-        end
-
-        else begin
-            W_ACK <= 0;
-            R_ACK <= 0;
+            case (paso)
+                2'd0: begin
+                    if(W_STROBE) begin
+                        adb <= W_ADDR;
+                        dib <= W_DATA;
+                        w_sel <= W_PTR;
+                        W_ACK <= 1;
+                        leyendo <= 0;
+                        paso <= 2'd1;
+                    end
+                    else if(R_STROBE) begin
+                        adb <= R_ADDR;
+                        ptr <= R_PTR;
+                        leyendo <= 1;
+                        paso <= 2'd1;
+                    end
+                end
+                2'd1: begin
+                    if(leyendo) begin
+                        R_ACK <= 1;                 // DOB es valido en el ciclo siguiente: el puerto lo toma entonces
+                        paso <= 2'd3;
+                    end
+                    else begin
+                        dpb_r_wreb <= w_sel == T9990_REG::PLTP_R;
+                        dpb_g_wreb <= w_sel == T9990_REG::PLTP_G;
+                        dpb_b_wreb <= w_sel == T9990_REG::PLTP_B;
+                        paso <= 2'd2;
+                    end
+                end
+                2'd2: paso <= 2'd3;                 // aqui se escribe (WREB a 1 en este ciclo)
+                default: paso <= 2'd0;              // un ciclo con la direccion quieta; el puerto ya bajo el STROBE
+            endcase
         end
     end
 
@@ -289,10 +292,10 @@ module T9990_PALETTE_REG (
         .WREB(dpb_r_wreb),
         .BLKSELA(3'b000),
         .BLKSELB(3'b000),
-        .ADA({5'b00000,P_ADDR,3'b000}),
+        .ADA({3'b000,P_ADDR,3'b000}),
         .DIA({10'b0000000000,6'b000000}),
-        .ADB({5'b00000,adb[5:0],3'b000}),
-        .DIB({10'b0000000000,W_DATA[5:0]})
+        .ADB({3'b000,adb[7:0],3'b000}),
+        .DIB({10'b0000000000,dib[5:0]})
     );
 
     defparam dpb_r.READ_MODE0 = 1'b0;
@@ -326,10 +329,10 @@ module T9990_PALETTE_REG (
         .WREB(dpb_g_wreb),
         .BLKSELA(3'b000),
         .BLKSELB(3'b000),
-        .ADA({5'b00000,P_ADDR,3'b000}),
+        .ADA({3'b000,P_ADDR,3'b000}),
         .DIA({11'b00000000000,5'b00000}),
-        .ADB({5'b00000,adb[5:0],3'b000}),
-        .DIB({11'b00000000000,W_DATA[4:0]})
+        .ADB({3'b000,adb[7:0],3'b000}),
+        .DIB({11'b00000000000,dib[4:0]})
     );
 
     defparam dpb_g.READ_MODE0 = 1'b0;
@@ -363,10 +366,10 @@ module T9990_PALETTE_REG (
         .WREB(dpb_b_wreb),
         .BLKSELA(3'b000),
         .BLKSELB(3'b000),
-        .ADA({5'b00000,P_ADDR,3'b000}),
+        .ADA({3'b000,P_ADDR,3'b000}),
         .DIA({11'b00000000000,5'b00000}),
-        .ADB({5'b00000,adb[5:0],3'b000}),
-        .DIB({11'b00000000000,W_DATA[4:0]})
+        .ADB({3'b000,adb[7:0],3'b000}),
+        .DIB({11'b00000000000,dib[4:0]})
     );
 
     defparam dpb_b.READ_MODE0 = 1'b0;
@@ -389,26 +392,26 @@ module T9990_PALETTE_REG (
 
     // P#1 WRITE
     input wire          W_STROBE,
-    input wire [5:0]    W_ADDR,
+    input wire [7:0]    W_ADDR,
     input wire [1:0]    W_PTR,
     input wire [5:0]    W_DATA,
     output reg          W_ACK,
 
     // P#1 READ
     input wire          R_STROBE,
-    input wire [5:0]    R_ADDR,
+    input wire [7:0]    R_ADDR,
     input wire [1:0]    R_PTR,
     output reg [5:0]    R_DATA,
     output reg          R_ACK,
 
     // PIXEL
     input wire          P_EN,
-    input wire [5:0]    P_ADDR,
+    input wire [7:0]    P_ADDR,
     output reg [15:0]   P_DATA
 );
-    reg [5:0] buff_r[0:63] /* synthesis syn_ramstyle="block_ram" */;
-    reg [4:0] buff_g[0:63] /* synthesis syn_ramstyle="block_ram" */;
-    reg [4:0] buff_b[0:63] /* synthesis syn_ramstyle="block_ram" */;
+    reg [5:0] buff_r[0:255] /* synthesis syn_ramstyle="block_ram" */;
+    reg [4:0] buff_g[0:255] /* synthesis syn_ramstyle="block_ram" */;
+    reg [4:0] buff_b[0:255] /* synthesis syn_ramstyle="block_ram" */;
 
     reg [5:0] p_data_r;
     reg [4:0] p_data_g;

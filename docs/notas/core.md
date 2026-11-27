@@ -363,7 +363,11 @@ módulos tocados es mejor estimación del coste de cada parte.
   los modos de color directo, y un punto a la izquierda (con el bitmap, como en
   el hito 1) en BP2/BP4/BP6. Arreglarlo es tocar la cadena de lectura del
   bitmap y la paleta en todos los modos: otra tarea, con `hito1` como red.
-- **(Sigue igual en la 0.3beta.)**
+- **(Arreglado el 25-11-2026, sin probar en placa.)** En B2 a 16 bpp (14 MHz, sin DBL) la
+  dirección de lectura sale ahora de un contador propio (`b2_x` en `t9990_bitmap.sv`) que
+  avanza una palabra en cada lectura: la tabla lee 8 veces cada 12 ranuras (16 puntos) y
+  la X del punto que se pinta daba 0, 0, 2, 2... `+HPOS=1` compara ahora los 1536 puntos (0 mal).
+  Lo que había:
   **B2 a 16 bpp repite cada pareja de puntos** (`+HPOS=1` y el primer intento
   de la prueba EOR en B2 BD16: 1, 4, 5, 4, 5, 8, 9, 8, 9...). Está en la
   lectura del bitmap, que este hito no toca (el parche de BD16 solo cruza los

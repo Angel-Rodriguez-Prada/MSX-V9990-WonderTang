@@ -74,8 +74,7 @@ cifras de las seis builds.
   hito 1: idéntico en los 7 casos. El color no puede coincidir (la imagen va
   un punto más tarde, alineada con la ventana).
 - Diagnóstico `+HPOS=1`: punto 0 del bitmap en el primer punto de la imagen
-  en B1 y B3 (BD16 y BP4), B2 BP4 y B4 BP4. **Queda sin arreglar** que B2 a
-  16 bpp repite cada pareja de puntos (límite de [core.md](core.md); no se ha
-  mirado si el MSXimus Z lo tiene).
+  en B1 y B3 (BD16 y BP4), B2 BP4 y B4 BP4. B2 a 16 bpp repetía cada pareja de
+  puntos: arreglado el 25-11-2026 (ver [core.md](core.md)), sin probar en placa.
 - Banco de placa entera: 18 de 18 en las seis variantes.
 - **Nada de esto está probado en placa.**

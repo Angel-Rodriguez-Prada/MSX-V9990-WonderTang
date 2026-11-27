@@ -126,7 +126,8 @@ module MAIN #(
     output  wire            FLASH_SCLK,
     output  wire            FLASH_MOSI,
     input   wire            FLASH_MISO,
-    output  wire            FLASH_CS_n
+    output  wire            FLASH_CS_n,
+    output  wire [39:0]     PRO_CAPA            // V9990 Pro (fase 5): la capa transparente, hacia la salida HDMI
 );
     /***************************************************************
      * V9990TANG: configuraciones soportadas
@@ -245,8 +246,8 @@ module MAIN #(
          *  borrado de la megaROM
          ***********************************************************/
         if(CONFIG::ENABLE_NEXTOR) begin
-            // MSX-V9990-WonderTANG: esta publicacion es solo el V9990 (sola y con el texto
-            // del MSX por el HDMI). Las configuraciones con Nextor no se incluyen: la de
+            // MSX-V9990-WonderTANG: esta publicacion es el V9990 (Estandar, Estandar + Texto y
+            // Pro Escritorio). Las configuraciones con Nextor no se incluyen: la de
             // V9990TANG (SPI de tnCart) no funciono en la placa probada y la que si (el
             // lector de SD de WonderTANG) es GPL-3.0. Si se activa ENABLE_NEXTOR, la
             // elaboracion se para aqui.
@@ -369,7 +370,8 @@ module MAIN #(
             .Bus            (ExpBus[BUS_V9990]),
             .Ram            (VideoRam),
             .UmaClock,
-            .Video          (Video)
+            .Video          (Video),
+            .PRO_CAPA
         );
     end
     else begin
@@ -399,7 +401,8 @@ module MAIN #(
             .Bus            (Bus),
             .Ram            (VideoRam),
             .UmaClock,
-            .Video          (Video)
+            .Video          (Video),
+            .PRO_CAPA
         );
     end
 

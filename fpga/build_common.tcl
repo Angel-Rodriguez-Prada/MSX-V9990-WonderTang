@@ -108,10 +108,16 @@ foreach f {t9990 t9990_bitmap t9990_blit t9990_blit_addr t9990_blit_bitmask
            t9990_shift_buffer t9990_sprite t9990_timing} {
     lappend FILES v9990/tiny9990/$f.sv
 }
+# ----- V9990 Pro: las funciones, fuera del nucleo (sin la Pro no se usan) -----
+lappend FILES v9990/pro/pro.sv
+lappend FILES v9990/pro/pro_giro.sv
+lappend FILES v9990/pro/pro_rapido.sv
+lappend FILES v9990/pro/pro_ventanas.sv
 # ----- video: upscan a 720x480 (855x524) y 720x576 (855x626, PAL) -----
 lappend FILES src/peripheral/video/video.sv
 lappend FILES src/peripheral/video/video_upscan.sv
 lappend FILES src/peripheral/video/msx_texto.sv
+lappend FILES src/peripheral/video/pro_capa.sv
 # ----- top -----
 lappend FILES src/tnCart_board_wt200b_top.sv
 # ----- restricciones -----

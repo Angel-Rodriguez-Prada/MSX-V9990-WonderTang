@@ -110,14 +110,14 @@ wire srch_edge_right = work.srch.edge_left;
 
     reg [1:0]  XIMM;
     reg [1:0]  SRC_CLRM;
-    reg [18:0] SRC_X;
-    reg [18:0] SRC_NX;
+    reg [20:0] SRC_X;           // 25-11: 21 bits (BMXL: la direccion lineal en puntos, ver lin_word)
+    reg [19:0] SRC_NX;          // 25-11: 20 bits (BMLL con NA = 0: 80000h)
     reg [11:0] SRC_Y;
     reg [11:0] SRC_NY;
     reg        SRC_DIX;
     reg [1:0]  DST_CLRM;
-    reg [18:0] DST_X;
-    reg [18:0] DST_NX;
+    reg [20:0] DST_X;
+    reg [19:0] DST_NX;
     reg [11:0] DST_Y;
     reg [11:0] DST_NY;
     reg        DST_DIX;
@@ -154,6 +154,30 @@ wire srch_edge_right = work.srch.edge_left;
         .DEQUEUE_SHIFT,
         .DEQUEUE_DATA
     );
+
+    /*
+     * V9990B6 (25-11-2026, revision contra el manual de Yamaha, p. 66-67): BMXL y BMLX llevan los puntos en el
+     * formato de la pantalla (2/4/8/16 bpp), seguidos en la zona lineal y sin relleno entre filas (el manual no
+     * da el formato; es lo que hace openMSX, que es una pista). La parte lineal cuenta en puntos, con el mismo
+     * CLRM que la de la pantalla, asi el FIFO lleva un solo formato (antes la lineal iba siempre a 8 bpp y solo
+     * cuadraba a 8 bpp). CMMM y BMLL siguen en bytes.
+     */
+    function automatic [20:0] lin_px(input [18:0] a, input [1:0] clrm);
+        case (clrm)
+            T9990_REG::CLRM_2BPP:  lin_px = {a, 2'b00};
+            T9990_REG::CLRM_4BPP:  lin_px = {1'b0, a, 1'b0};
+            T9990_REG::CLRM_8BPP:  lin_px = {2'b00, a};
+            default:               lin_px = {3'b000, a[18:1]};
+        endcase
+    endfunction
+    function automatic [18:0] lin_word(input [20:0] x, input [1:0] clrm);
+        case (clrm)
+            T9990_REG::CLRM_2BPP:  lin_word = {x[20:4], 2'b00};
+            T9990_REG::CLRM_4BPP:  lin_word = {x[19:3], 2'b00};
+            T9990_REG::CLRM_8BPP:  lin_word = {x[18:2], 2'b00};
+            default:               lin_word = {x[17:1], 2'b00};
+        endcase
+    endfunction
 
     reg [18:0] SRC_XY_ADDR;
     T9990_BLIT_ADDR u_src_addr (
@@ -222,7 +246,56 @@ wire srch_edge_right = work.srch.edge_left;
     always_ff @(posedge CLK) if(CLK_EN) ena_enqueue <= FREE_COUNT >= SRC_OUT_COUNT && src_enable;
 
     wire [31:0] src_data_le = {SRC_DATA[7:0], SRC_DATA[15:8], SRC_DATA[23:16], SRC_DATA[31:24]};        // ロジカルオペレーション SRC データ(リトルエンディアン)
-    wire [31:0] bit_mask_le = {BIT_MASK[7:0], BIT_MASK[15:8], BIT_MASK[23:16], BIT_MASK[31:24]};        // ビットマスク(リトルエンディアン)
+    /***************************************************************
+     * V9990 Pro: recorte (docs/pro-fase1.md). En las ordenes que escriben
+     * por coordenadas, en modo mapa de bits, los puntos de la palabra que
+     * caen fuera de CX0-CX1 x CY0-CY1 se quitan de la mascara de bits: la
+     * orden sigue igual (recorre todo, mismas coordenadas y tiempos), solo
+     * que esos puntos no se escriben. La palabra de 32 bits lleva 16, 8, 4
+     * o 2 puntos; el de la posicion k (k = 0 el de la izquierda, los bits
+     * altos de BIT_MASK) es el x = base + k, sea cual sea DIX. Se registra
+     * en el mismo flanco que BIT_MASK (T9990_BLIT_BITMASK), con los mismos
+     * DST_X y DST_Y.
+     ***************************************************************/
+    logic [31:0] clip_mask;
+    generate if(CONFIG::ENABLE_PRO != 0) begin : g_pro_clip
+        // Dos pasos registrados (en uno no cabia a 108 MHz: DST_CLRM -> base -> 16 comparaciones ->
+        // mascara): 1) los limites lo/hi de la palabra y si la fila esta dentro; 2) la mascara. El
+        // blitter tarda varios ciclos entre mover DST_X y escribir la palabra (leer, desencolar, operar).
+        wire [10:0] base = (DST_CLRM == T9990_REG::CLRM_2BPP) ? {DST_X[10:4], 4'b0000} :
+                           (DST_CLRM == T9990_REG::CLRM_4BPP) ? {DST_X[10:3], 3'b000}  :
+                           (DST_CLRM == T9990_REG::CLRM_8BPP) ? {DST_X[10:2], 2'b00}   :
+                                                                {DST_X[10:1], 1'b0};
+        logic signed [12:0] lo, hi;      // primera y ultima posicion de la palabra dentro del recorte
+        logic        y_in, clip_on;
+        logic [1:0]  clrm_q;
+        always_ff @(posedge CLK) begin
+            lo      <= $signed({2'b00, REG.PRO_CX0}) - $signed({2'b00, base});
+            hi      <= $signed({2'b00, REG.PRO_CX1}) - $signed({2'b00, base});
+            y_in    <= (DST_Y >= REG.PRO_CY0) && (DST_Y <= REG.PRO_CY1);
+            clip_on <= REG.PRO_CLIP && dst_is_xy && !dst_is_cpu && (REG.DSPM == T9990_REG::DSPM_BITMAP);
+            clrm_q  <= DST_CLRM;
+        end
+        logic [15:0] k_in;
+        always_comb for(int k = 0; k < 16; k++) k_in[k] = ($signed(13'(k)) >= lo) && ($signed(13'(k)) <= hi);
+        logic [31:0] m;
+        always_comb begin
+            m = 32'h0000_0000;          // todo asignado en cada caso: sin latch
+            case(clrm_q)
+                T9990_REG::CLRM_2BPP:  for(int k = 0; k < 16; k++) m[31-2*k -: 2]  = {2{k_in[k]}};
+                T9990_REG::CLRM_4BPP:  for(int k = 0; k < 8;  k++) m[31-4*k -: 4]  = {4{k_in[k]}};
+                T9990_REG::CLRM_8BPP:  for(int k = 0; k < 4;  k++) m[31-8*k -: 8]  = {8{k_in[k]}};
+                default:               for(int k = 0; k < 2;  k++) m[31-16*k -: 16] = {16{k_in[k]}};
+            endcase
+        end
+        always_ff @(posedge CLK) clip_mask <= !clip_on ? 32'hFFFF_FFFF : (y_in ? m : 32'h0000_0000);
+    end
+    else begin : g_sin_pro
+        assign clip_mask = 32'hFFFF_FFFF;
+    end
+    endgenerate
+    wire [31:0] bit_mask_c = BIT_MASK & clip_mask;
+    wire [31:0] bit_mask_le = {bit_mask_c[7:0], bit_mask_c[15:8], bit_mask_c[23:16], bit_mask_c[31:24]};  // ビットマスク(リトルエンディアン)
     wire [31:0] masked_src_data_le = src_data_le & bit_mask_le;                                         // ビットマスク後の SRC データ(リトルエンディアン)
 
     wire [31:0] cmd_mem_dout_be = { CMD_MEM.DOUT[7:0], CMD_MEM.DOUT[15:8], CMD_MEM.DOUT[23:16], CMD_MEM.DOUT[31:24]};   // 転送元 VRAM 読み出しデータ(ビッグエンディアン)
@@ -259,11 +332,21 @@ wire srch_edge_right = work.srch.edge_left;
     wire [4:0] SRC_OUT_COUNT = SRC_COUNT;
     wire [4:0] SRC_POS_COUNT = SRC_COUNT;
     wire [4:0] DST_IN_COUNT = DST_COUNT;
+    // V9990 Pro (tiempos): AVAIL_COUNT < DST_IN_COUNT para STATE_SRC_IN, registrado con CLK_EN como
+    // ena_enqueue, que va en la misma condicion; combinacional era el camino critico con la FPGA llena
+    // (u_dst_cnt.COUNT -> comparacion -> CMD_MEM.OE_n -> CE de work).
+    logic avail_lt_dst;
+    always_ff @(posedge CLK) if(CLK_EN) avail_lt_dst <= (AVAIL_COUNT < DST_IN_COUNT);
     wire [4:0] DST_POS_COUNT = DST_COUNT;
+    // V9990B6 (25-11-2026, manual p. 53): TP y WM son independientes. Con TP, un punto de origen 0 no se
+    // escribe (se mira el punto entero, no SC & WM); los demas se escriben con la mascara (WM y limites).
+    wire [31:0] wr_mask;
     wire [31:0] LOGOP = ((REG.LO[2'b00] ? (~src_data_le & ~DST_DATA) : 32'b0) |
                          (REG.LO[2'b01] ? (~src_data_le &  DST_DATA) : 32'b0) |
                          (REG.LO[2'b10] ? ( src_data_le & ~DST_DATA) : 32'b0) |
                          (REG.LO[2'b11] ? ( src_data_le &  DST_DATA) : 32'b0));
+
+    assign wr_mask = (LOGOP & bit_mask_le) | (DST_DATA & ~bit_mask_le);
 
     typedef enum logic [5:0] {
         STATE_IDLE,
@@ -312,6 +395,17 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
 
     state_t state;
 
+    // V9990 Pro: el banco de cada acceso del blitter sale del estado, en un bloque aparte y sin habilitacion
+    // (dentro de las ramas de cada estado alargaba el camino del CE de u_dst_cnt.COUNT, el critico).
+    // Las lecturas del destino (STATE_DST_READ_VRAM*) y las escrituras (STATE_DST_WRITE*) van al banco de
+    // destino; lo demas (las lecturas del origen, desde STATE_SRC_IN) al de origen. El banco se registra
+    // en el mismo flanco que CMD_MEM.ADDR (el que sale del estado que lanza el acceso) y no cambia mientras
+    // se espera, porque los estados de espera son del mismo tipo.
+    wire acc_dst = (state == STATE_DST_READ_VRAM) || (state == STATE_DST_READ_VRAM_WAIT_ACK) ||
+                   (state == STATE_DST_READ_VRAM_WAIT_BUSY) || (state == STATE_DST_WRITE) ||
+                   (state == STATE_DST_WRITE_VRAM_WAIT_ACK) || (state == STATE_DST_WRITE_WAIT);
+    always_ff @(posedge CLK) CMD_MEM.BANK <= acc_dst ? REG.PRO_BDST : REG.PRO_BSRC;
+
     reg src_nx_over;
     reg dst_nx_over;
     reg src_change_x;
@@ -349,8 +443,8 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
     always_ff @(posedge CLK) begin
         // SRC_CLRM
         // MSXimus Z: CMMM fuera de esta lista: su FIFO lleva pixeles ya expandidos al formato de destino
-        if(REG.OP == T9990_REG::CMD_BMXL|| REG.OP == T9990_REG::CMD_BMLL) begin
-            // byte mode
+        if(REG.OP == T9990_REG::CMD_BMLL) begin
+            // byte mode (25-11: BMXL, con el formato de la pantalla)
             SRC_CLRM <= T9990_REG::CLRM_8BPP;
         end
         else if(REG.DSPM[1]) begin
@@ -365,8 +459,8 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
 
     always_ff @(posedge CLK) begin
         // DST_CLRM
-        if(REG.OP == T9990_REG::CMD_BMLX || REG.OP == T9990_REG::CMD_BMLL) begin
-            // byte mode
+        if(REG.OP == T9990_REG::CMD_BMLL) begin
+            // byte mode (25-11: BMLX, con el formato de la pantalla)
             DST_CLRM <= T9990_REG::CLRM_8BPP;
         end
         else if(REG.DSPM[1]) begin
@@ -403,6 +497,100 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
         end
     end
 
+    /***************************************************************
+     * V9990B6 (tiempos, 23-11-2026): ENQUEUE_DATA en un bloque aparte, con un case del estado y sin las
+     * condiciones de cada estado. Antes se escribia dentro de la cadena de prioridades de la maquina
+     * (reset, STOP, CLK_EN y estado a estado, con BUSY/ACK/ena_enqueue...): state -> CE de ENQUEUE_DATA
+     * era el camino critico de la sola (110,0 MHz). Escribirlo en cada ciclo de esos estados da lo
+     * mismo: el FIFO lo toma en STATE_SRC_ENQUEUE_WAIT1 (aqui no se escribe), cuenta solo el valor del
+     * ultimo ciclo del estado, CONV_2N y SRC_DECODE duran un ciclo de CLK_EN (el desplazamiento y la
+     * decodificacion se hacen una vez) y lo que se escribe de mas (en SRC_IN, con BUSY o ACK todavia
+     * arriba) se pisa antes de usarse.
+     ***************************************************************/
+    always_ff @(posedge CLK) begin
+        if(CLK_EN) begin
+            case (state)
+                STATE_SRC_IN:                   ENQUEUE_DATA <= {fc_fifo, fc_fifo};     // la rama VDP
+                STATE_SRC_READ_VRAM_WAIT_BUSY: begin
+                    if(src_is_char || !SRC_DIX) ENQUEUE_DATA <= cmd_mem_dout_be;
+                    else begin
+                        // ドットを左右反転して転送元 VRAM データを ENQUEUE_DATA に格納
+                        case (SRC_CLRM)
+                        T9990_REG::CLRM_2BPP:   ENQUEUE_DATA <= {cmd_mem_dout_be[ 1: 0], cmd_mem_dout_be[ 3: 2], cmd_mem_dout_be[ 5: 4], cmd_mem_dout_be[ 7: 6], cmd_mem_dout_be[ 9: 8], cmd_mem_dout_be[11:10], cmd_mem_dout_be[13:12], cmd_mem_dout_be[15:14], cmd_mem_dout_be[17:16], cmd_mem_dout_be[19:18], cmd_mem_dout_be[21:20], cmd_mem_dout_be[23:22], cmd_mem_dout_be[25:24], cmd_mem_dout_be[27:26], cmd_mem_dout_be[29:28], cmd_mem_dout_be[31:30]};
+                        T9990_REG::CLRM_4BPP:   ENQUEUE_DATA <= {cmd_mem_dout_be[ 3: 0], cmd_mem_dout_be[ 7: 4], cmd_mem_dout_be[11: 8], cmd_mem_dout_be[15:12], cmd_mem_dout_be[19:16], cmd_mem_dout_be[23:20], cmd_mem_dout_be[27:24], cmd_mem_dout_be[31:28]};
+                        T9990_REG::CLRM_8BPP:   ENQUEUE_DATA <= {cmd_mem_dout_be[ 7: 0], cmd_mem_dout_be[15: 8], cmd_mem_dout_be[23:16], cmd_mem_dout_be[31:24]};
+                        T9990_REG::CLRM_16BPP:  ENQUEUE_DATA <= {cmd_mem_dout_be[15: 0], cmd_mem_dout_be[31:16]};
+                        endcase
+                    end
+                end
+                STATE_SRC_READ_VRAM_CONV_2N: begin
+                    case (ENQUEUE_SHIFT)
+                    4'd0:   ENQUEUE_DATA <= ENQUEUE_DATA;
+                    4'd1:   ENQUEUE_DATA <= {ENQUEUE_DATA[29:0],  2'b0};
+                    4'd2:   ENQUEUE_DATA <= {ENQUEUE_DATA[27:0],  4'b0};
+                    4'd3:   ENQUEUE_DATA <= {ENQUEUE_DATA[25:0],  6'b0};
+                    4'd4:   ENQUEUE_DATA <= {ENQUEUE_DATA[23:0],  8'b0};
+                    4'd5:   ENQUEUE_DATA <= {ENQUEUE_DATA[21:0], 10'b0};
+                    4'd6:   ENQUEUE_DATA <= {ENQUEUE_DATA[19:0], 12'b0};
+                    4'd7:   ENQUEUE_DATA <= {ENQUEUE_DATA[17:0], 14'b0};
+                    4'd8:   ENQUEUE_DATA <= {ENQUEUE_DATA[15:0], 16'b0};
+                    4'd9:   ENQUEUE_DATA <= {ENQUEUE_DATA[13:0], 18'b0};
+                    4'd10:  ENQUEUE_DATA <= {ENQUEUE_DATA[11:0], 20'b0};
+                    4'd11:  ENQUEUE_DATA <= {ENQUEUE_DATA[ 9:0], 22'b0};
+                    4'd12:  ENQUEUE_DATA <= {ENQUEUE_DATA[ 7:0], 24'b0};
+                    4'd13:  ENQUEUE_DATA <= {ENQUEUE_DATA[ 5:0], 26'b0};
+                    4'd14:  ENQUEUE_DATA <= {ENQUEUE_DATA[ 3:0], 28'b0};
+                    4'd15:  ENQUEUE_DATA <= {ENQUEUE_DATA[ 1:0], 30'b0};
+                    endcase
+
+                end
+                STATE_SRC_READ_CPU_WAIT_BUSY:   ENQUEUE_DATA <= {P2_CPU_TO_VDP.DATA, 24'b0};
+                STATE_SRC_READ_CPU_H_WAIT_BUSY: ENQUEUE_DATA <= {ENQUEUE_DATA[31:24], P2_CPU_TO_VDP.DATA, 16'b0};
+                STATE_SRC_DECODE: begin
+                    if(DST_CLRM == T9990_REG::CLRM_2BPP) ENQUEUE_DATA <= {
+                            work.chr.decode_data[31] ? REG.FC[15:14] : REG.BC[15:14],
+                            work.chr.decode_data[30] ? REG.FC[13:12] : REG.BC[13:12],
+                            work.chr.decode_data[29] ? REG.FC[11:10] : REG.BC[11:10],
+                            work.chr.decode_data[28] ? REG.FC[ 9: 8] : REG.BC[ 9: 8],
+                            work.chr.decode_data[27] ? REG.FC[ 7: 6] : REG.BC[ 7: 6],
+                            work.chr.decode_data[26] ? REG.FC[ 5: 4] : REG.BC[ 5: 4],
+                            work.chr.decode_data[25] ? REG.FC[ 3: 2] : REG.BC[ 3: 2],
+                            work.chr.decode_data[24] ? REG.FC[ 1: 0] : REG.BC[ 1: 0],
+                            work.chr.decode_data[23] ? REG.FC[15:14] : REG.BC[15:14],
+                            work.chr.decode_data[22] ? REG.FC[13:12] : REG.BC[13:12],
+                            work.chr.decode_data[21] ? REG.FC[11:10] : REG.BC[11:10],
+                            work.chr.decode_data[20] ? REG.FC[ 9: 8] : REG.BC[ 9: 8],
+                            work.chr.decode_data[19] ? REG.FC[ 7: 6] : REG.BC[ 7: 6],
+                            work.chr.decode_data[18] ? REG.FC[ 5: 4] : REG.BC[ 5: 4],
+                            work.chr.decode_data[17] ? REG.FC[ 3: 2] : REG.BC[ 3: 2],
+                            work.chr.decode_data[16] ? REG.FC[ 1: 0] : REG.BC[ 1: 0]
+                    };
+                    else if(DST_CLRM == T9990_REG::CLRM_4BPP) ENQUEUE_DATA <= {
+                            work.chr.decode_data[31] ? REG.FC[15:12] : REG.BC[15:12],
+                            work.chr.decode_data[30] ? REG.FC[11: 8] : REG.BC[11: 8],
+                            work.chr.decode_data[29] ? REG.FC[ 7: 4] : REG.BC[ 7: 4],
+                            work.chr.decode_data[28] ? REG.FC[ 3: 0] : REG.BC[ 3: 0],
+                            work.chr.decode_data[27] ? REG.FC[15:12] : REG.BC[15:12],
+                            work.chr.decode_data[26] ? REG.FC[11: 8] : REG.BC[11: 8],
+                            work.chr.decode_data[25] ? REG.FC[ 7: 4] : REG.BC[ 7: 4],
+                            work.chr.decode_data[24] ? REG.FC[ 3: 0] : REG.BC[ 3: 0]
+                    };
+                    else if(DST_CLRM == T9990_REG::CLRM_8BPP) ENQUEUE_DATA <= {
+                            work.chr.decode_data[31] ? REG.FC[15: 8] : REG.BC[15: 8],
+                            work.chr.decode_data[30] ? REG.FC[ 7: 0] : REG.BC[ 7: 0],
+                            work.chr.decode_data[29] ? REG.FC[15: 8] : REG.BC[15: 8],
+                            work.chr.decode_data[28] ? REG.FC[ 7: 0] : REG.BC[ 7: 0]
+                    };
+                    else ENQUEUE_DATA <= {      // 16 bpp: R#48/R#50 (byte bajo) a la direccion par, como fc_fifo
+                            work.chr.decode_data[31] ? fc_fifo : {REG.BC[7:0], REG.BC[15:8]},
+                            work.chr.decode_data[30] ? fc_fifo : {REG.BC[7:0], REG.BC[15:8]}
+                    };
+                end
+                default: ;
+            endcase
+        end
+    end
+
     always_ff @(posedge CLK or negedge RESET_n) begin
         if(!RESET_n) begin
             P2_CPU_TO_VDP.REQ <= 0;
@@ -427,6 +615,8 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
         //
         else if(start_stop_q) begin
             state <= STATE_STOP;
+            CMD_MEM.OE_n <= 1;      // V9990B6: sin dejar un acceso a medias (con WE_n a 0, el acceso siguiente escribiria)
+            CMD_MEM.WE_n <= 1;
             P2_CPU_TO_VDP.REQ <= 0;
             P2_VDP_TO_CPU.REQ <= 0;
             STATUS.TR <= 0;
@@ -463,10 +653,10 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
 
                 // SRC_NX, SRC_NY, DST_NX, DST_NY
                 if(REG.OP == T9990_REG::CMD_BMLL) begin
-                    // 転送バイト数
-                    SRC_NX <= REG.NA;
+                    // 転送バイト数 (V9990B6, 25-11-2026: NA = 0 son 512 KB, manual p. 52)
+                    SRC_NX <= REG.NA == 0 ? 20'h80000 : {1'b0, REG.NA};
                     SRC_NY <= 1'd1;
-                    DST_NX <= REG.NA;
+                    DST_NX <= REG.NA == 0 ? 20'h80000 : {1'b0, REG.NA};
                     DST_NY <= 1'd1;
                 end
                 else if(REG.OP == T9990_REG::CMD_POINT || REG.OP == T9990_REG::CMD_PSET || REG.OP == T9990_REG::CMD_ADVN) begin
@@ -487,9 +677,9 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
                 // SRC_X, SRC_Y, SRC_DIX
                 if(REG.OP == T9990_REG::CMD_CMMM || REG.OP == T9990_REG::CMD_BMXL || REG.OP == T9990_REG::CMD_BMLL) begin
                     // 転送元アドレス
-                    SRC_X <= REG.SA;
+                    SRC_X <= (REG.OP == T9990_REG::CMD_BMXL) ? lin_px(REG.SA, SRC_CLRM) : {2'b00, REG.SA};
                     SRC_Y <= 0;
-                    SRC_DIX <= 0;
+                    SRC_DIX <= (REG.OP == T9990_REG::CMD_BMLL) ? REG.DIX : 1'b0;  // 25-11: BMLL hacia - con DIX (manual p. 52)
                     src_is_linear <= 1;
                 end
                 else begin
@@ -503,8 +693,15 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
                 // DST_X, DST_Y, DST_DIX
                 if(cond_dst_is_linear) begin
                     // 転送先アドレス
-                    DST_X <= REG.DA;
+                    DST_X <= (REG.OP == T9990_REG::CMD_BMLX) ? lin_px(REG.DA, DST_CLRM) : {2'b00, REG.DA};
                     DST_Y <= 0;
+                    DST_DIX <= (REG.OP == T9990_REG::CMD_BMLL) ? REG.DIX : 1'b0;  // 25-11: BMLL hacia - con DIX
+                end
+                else if(REG.OP == T9990_REG::CMD_LMCM || REG.OP == T9990_REG::CMD_POINT) begin
+                    // V9990B6 (25-11-2026, manual p. 55-56, 59, 71): LMCM y POINT no usan DX ni DIX: el primer
+                    // punto va en los bits altos del primer byte (POINT: CD7-6 a 2 bpp, CD7-4 a 4 bpp)
+                    DST_X <= 0;
+                    DST_Y <= REG.DY;
                     DST_DIX <= 0;
                 end
                 else begin
@@ -618,12 +815,12 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
             // CMMC/CMMM: otro byte (TR=1) u otra palabra de VRAM solo si el FIFO no tiene ya los pixeles
             // de la escritura siguiente; asi la orden pide justo ceil(NX*NY/8) bytes y CE baja tras el
             // ultimo. El CMMM no mira ena_enqueue (SRC_NX/SRC_COUNT cuentan puntos, no bytes)
-            else if((ena_enqueue || src_is_cmmm) && (!src_is_bytechr || (chr_room && AVAIL_COUNT < DST_IN_COUNT))) begin
+            else if((ena_enqueue || src_is_cmmm) && (!src_is_bytechr || (chr_room && avail_lt_dst))) begin
                 // VRAM リニア
                 if(src_is_linear) begin
                     CMD_MEM.ADDR_MODE <= T9990_REG::DSPM_BITMAP;   // VRAM0/1 = LSB 固定
                     CMD_MEM.OE_n <= 0;
-                    CMD_MEM.ADDR <= {SRC_X[18:2], 2'b00};
+                    CMD_MEM.ADDR <= src_is_char ? {SRC_X[18:2], 2'b00} : lin_word(SRC_X, SRC_CLRM);
                     CMD_MEM.DIN_SIZE <= RAM::DIN_SIZE_32;
                     state <= STATE_SRC_READ_VRAM_WAIT_ACK;
                 end
@@ -653,8 +850,7 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
 
                 // VDP
                 else begin
-                    ENQUEUE_DATA <= {fc_fifo, fc_fifo};
-                    ENQUEUE <= 1;
+                    ENQUEUE <= 1;                   // (ENQUEUE_DATA = {fc_fifo, fc_fifo}: ver el bloque de ENQUEUE_DATA)
                     state <= STATE_SRC_ENQUEUE_WAIT1;
                 end
             end
@@ -678,25 +874,11 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
         //
         else if(state == STATE_SRC_READ_VRAM_WAIT_BUSY) begin
             if(!CMD_MEM.BUSY) begin
+                // (ENQUEUE_DATA: ver el bloque de ENQUEUE_DATA)
                 if(src_is_char) begin
                     state <= STATE_SRC_READ_VRAM_CONV_8C;
-                    ENQUEUE_DATA <= cmd_mem_dout_be;
                 end
                 else begin
-                    if(SRC_DIX) begin
-                        // ドットを左右反転して転送元 VRAM データを ENQUEUE_DATA に格納
-                        case (SRC_CLRM)
-                            T9990_REG::CLRM_2BPP:   ENQUEUE_DATA <= {cmd_mem_dout_be[ 1: 0], cmd_mem_dout_be[ 3: 2], cmd_mem_dout_be[ 5: 4], cmd_mem_dout_be[ 7: 6], cmd_mem_dout_be[ 9: 8], cmd_mem_dout_be[11:10], cmd_mem_dout_be[13:12], cmd_mem_dout_be[15:14], cmd_mem_dout_be[17:16], cmd_mem_dout_be[19:18], cmd_mem_dout_be[21:20], cmd_mem_dout_be[23:22], cmd_mem_dout_be[25:24], cmd_mem_dout_be[27:26], cmd_mem_dout_be[29:28], cmd_mem_dout_be[31:30]};
-                            T9990_REG::CLRM_4BPP:   ENQUEUE_DATA <= {cmd_mem_dout_be[ 3: 0], cmd_mem_dout_be[ 7: 4], cmd_mem_dout_be[11: 8], cmd_mem_dout_be[15:12], cmd_mem_dout_be[19:16], cmd_mem_dout_be[23:20], cmd_mem_dout_be[27:24], cmd_mem_dout_be[31:28]};
-                            T9990_REG::CLRM_8BPP:   ENQUEUE_DATA <= {cmd_mem_dout_be[ 7: 0], cmd_mem_dout_be[15: 8], cmd_mem_dout_be[23:16], cmd_mem_dout_be[31:24]};
-                            T9990_REG::CLRM_16BPP:  ENQUEUE_DATA <= {cmd_mem_dout_be[15: 0], cmd_mem_dout_be[31:16]};
-                        endcase
-                    end
-                    else begin
-                        // ドットを反転しないで転送元 VRAM データを ENQUEUE_DATA に格納
-                        ENQUEUE_DATA <= cmd_mem_dout_be;
-                    end
-
                     state <= STATE_SRC_READ_VRAM_CONV_2N;
                 end
 
@@ -718,24 +900,7 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
         // ビットシフトしてから FIFO へ格納
         //
         else if(state == STATE_SRC_READ_VRAM_CONV_2N) begin
-            case (ENQUEUE_SHIFT)
-                4'd0:   ENQUEUE_DATA <= ENQUEUE_DATA;
-                4'd1:   ENQUEUE_DATA <= {ENQUEUE_DATA[29:0],  2'b0};
-                4'd2:   ENQUEUE_DATA <= {ENQUEUE_DATA[27:0],  4'b0};
-                4'd3:   ENQUEUE_DATA <= {ENQUEUE_DATA[25:0],  6'b0};
-                4'd4:   ENQUEUE_DATA <= {ENQUEUE_DATA[23:0],  8'b0};
-                4'd5:   ENQUEUE_DATA <= {ENQUEUE_DATA[21:0], 10'b0};
-                4'd6:   ENQUEUE_DATA <= {ENQUEUE_DATA[19:0], 12'b0};
-                4'd7:   ENQUEUE_DATA <= {ENQUEUE_DATA[17:0], 14'b0};
-                4'd8:   ENQUEUE_DATA <= {ENQUEUE_DATA[15:0], 16'b0};
-                4'd9:   ENQUEUE_DATA <= {ENQUEUE_DATA[13:0], 18'b0};
-                4'd10:  ENQUEUE_DATA <= {ENQUEUE_DATA[11:0], 20'b0};
-                4'd11:  ENQUEUE_DATA <= {ENQUEUE_DATA[ 9:0], 22'b0};
-                4'd12:  ENQUEUE_DATA <= {ENQUEUE_DATA[ 7:0], 24'b0};
-                4'd13:  ENQUEUE_DATA <= {ENQUEUE_DATA[ 5:0], 26'b0};
-                4'd14:  ENQUEUE_DATA <= {ENQUEUE_DATA[ 3:0], 28'b0};
-                4'd15:  ENQUEUE_DATA <= {ENQUEUE_DATA[ 1:0], 30'b0};
-            endcase
+            // (el desplazamiento de ENQUEUE_DATA: ver el bloque de ENQUEUE_DATA)
 
             ENQUEUE <= 1;
             state <= STATE_SRC_ENQUEUE_WAIT1;
@@ -758,7 +923,7 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
                 T9990_REG::CLRM_16BPP:  work.chr.decode_count <= {1'b0, 3'd4 - SRC_X[1:0], 2'b00};
                 default:                work.chr.decode_count <= {3'b000, 3'd4 - SRC_X[1:0]};
             endcase
-            SRC_X <= {SRC_X[18:2] + 17'd1, 2'b00};   // 7FFFCh -> 00000h (vuelta de 512 KB)
+            SRC_X <= {2'b00, SRC_X[18:2] + 17'd1, 2'b00};   // 7FFFCh -> 00000h (vuelta de 512 KB)
             state <= STATE_SRC_DECODE;
         end
 
@@ -788,14 +953,12 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
                 else if(SRC_CLRM == T9990_REG::CLRM_16BPP) begin
                     // LMMC 16 bpp: el 1er byte es el bajo del pixel y va a la direccion par, arriba en el
                     // FIFO (openMSX executeLMMC: (2o << 8) | 1o); antes quedaba en la impar
-                    ENQUEUE_DATA <= {P2_CPU_TO_VDP.DATA, 24'b0};
-                    P2_CPU_TO_VDP.REQ <= 1;
+                    P2_CPU_TO_VDP.REQ <= 1;         // (ENQUEUE_DATA: ver el bloque de ENQUEUE_DATA)
                     STATUS.TR <= 1;
                     state <= STATE_SRC_READ_CPU_H_WAIT_ACK;
                 end
                 else begin
-                    ENQUEUE_DATA <= {P2_CPU_TO_VDP.DATA, 24'b0};
-                    ENQUEUE <= 1;
+                    ENQUEUE <= 1;                   // (ENQUEUE_DATA: ver el bloque de ENQUEUE_DATA)
                     state <= STATE_SRC_ENQUEUE_WAIT1;
                 end
             end
@@ -817,8 +980,7 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
         //
         else if(state == STATE_SRC_READ_CPU_H_WAIT_BUSY) begin
             if(!P2_CPU_TO_VDP.ACK) begin
-                ENQUEUE_DATA <= {ENQUEUE_DATA[31:24], P2_CPU_TO_VDP.DATA, 16'b0};
-                ENQUEUE <= 1;
+                ENQUEUE <= 1;                       // (ENQUEUE_DATA: ver el bloque de ENQUEUE_DATA)
                 state <= STATE_SRC_ENQUEUE_WAIT1;
             end
         end
@@ -830,56 +992,18 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
             work.chr.decode_count <= work.chr.decode_count - 1'd1;
 
             if(DST_CLRM == T9990_REG::CLRM_2BPP) begin
-                ENQUEUE_DATA <= {
-                                    work.chr.decode_data[31] ? REG.FC[15:14] : REG.BC[15:14],
-                                    work.chr.decode_data[30] ? REG.FC[13:12] : REG.BC[13:12],
-                                    work.chr.decode_data[29] ? REG.FC[11:10] : REG.BC[11:10],
-                                    work.chr.decode_data[28] ? REG.FC[ 9: 8] : REG.BC[ 9: 8],
-                                    work.chr.decode_data[27] ? REG.FC[ 7: 6] : REG.BC[ 7: 6],
-                                    work.chr.decode_data[26] ? REG.FC[ 5: 4] : REG.BC[ 5: 4],
-                                    work.chr.decode_data[25] ? REG.FC[ 3: 2] : REG.BC[ 3: 2],
-                                    work.chr.decode_data[24] ? REG.FC[ 1: 0] : REG.BC[ 1: 0],
-                                    work.chr.decode_data[23] ? REG.FC[15:14] : REG.BC[15:14],
-                                    work.chr.decode_data[22] ? REG.FC[13:12] : REG.BC[13:12],
-                                    work.chr.decode_data[21] ? REG.FC[11:10] : REG.BC[11:10],
-                                    work.chr.decode_data[20] ? REG.FC[ 9: 8] : REG.BC[ 9: 8],
-                                    work.chr.decode_data[19] ? REG.FC[ 7: 6] : REG.BC[ 7: 6],
-                                    work.chr.decode_data[18] ? REG.FC[ 5: 4] : REG.BC[ 5: 4],
-                                    work.chr.decode_data[17] ? REG.FC[ 3: 2] : REG.BC[ 3: 2],
-                                    work.chr.decode_data[16] ? REG.FC[ 1: 0] : REG.BC[ 1: 0]
-                                };
                 // CMMC/CMMM: un byte (8 pixeles) por paso; CMMK: 16 bits
                 work.chr.decode_data <= src_is_bytechr ? {work.chr.decode_data[23:0], work.chr.decode_data[31:24]}
                                                        : {work.chr.decode_data[15:0], work.chr.decode_data[31:16]};
             end
             else if(DST_CLRM == T9990_REG::CLRM_4BPP) begin
-                ENQUEUE_DATA <= {
-                                    work.chr.decode_data[31] ? REG.FC[15:12] : REG.BC[15:12],
-                                    work.chr.decode_data[30] ? REG.FC[11: 8] : REG.BC[11: 8],
-                                    work.chr.decode_data[29] ? REG.FC[ 7: 4] : REG.BC[ 7: 4],
-                                    work.chr.decode_data[28] ? REG.FC[ 3: 0] : REG.BC[ 3: 0],
-                                    work.chr.decode_data[27] ? REG.FC[15:12] : REG.BC[15:12],
-                                    work.chr.decode_data[26] ? REG.FC[11: 8] : REG.BC[11: 8],
-                                    work.chr.decode_data[25] ? REG.FC[ 7: 4] : REG.BC[ 7: 4],
-                                    work.chr.decode_data[24] ? REG.FC[ 3: 0] : REG.BC[ 3: 0]
-                                };
                 work.chr.decode_data <= {work.chr.decode_data[23:0], work.chr.decode_data[31:24]};
             end
             else if(DST_CLRM == T9990_REG::CLRM_8BPP) begin
-                ENQUEUE_DATA <= {
-                                    work.chr.decode_data[31] ? REG.FC[15: 8] : REG.BC[15: 8],
-                                    work.chr.decode_data[30] ? REG.FC[ 7: 0] : REG.BC[ 7: 0],
-                                    work.chr.decode_data[29] ? REG.FC[15: 8] : REG.BC[15: 8],
-                                    work.chr.decode_data[28] ? REG.FC[ 7: 0] : REG.BC[ 7: 0]
-                                };
                 work.chr.decode_data <= {work.chr.decode_data[27:0], work.chr.decode_data[31:28]};
             end
             else begin
                 // 16 bpp: R#48/R#50 (byte bajo) a la direccion par, como fc_fifo
-                ENQUEUE_DATA <= {
-                                    work.chr.decode_data[31] ? fc_fifo : {REG.BC[7:0], REG.BC[15:8]},
-                                    work.chr.decode_data[30] ? fc_fifo : {REG.BC[7:0], REG.BC[15:8]}
-                                };
                 work.chr.decode_data <= {work.chr.decode_data[29:0], work.chr.decode_data[31:30]};
             end
 
@@ -917,8 +1041,17 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
 
             // 残り回数
             // CMMM: nada por paso de decodificacion (SRC_X avanza por palabra en CONV_8C)
-            if(src_is_linear) begin
-                if(!src_is_char) SRC_NX <= SRC_NX - SRC_POS_COUNT;
+            if(src_is_linear && src_is_char) begin
+                // CMMM: nada (SRC_X avanza por palabra en CONV_8C)
+            end
+            else if(src_is_linear && src_nx_over) begin
+                // V9990B6 (25-11-2026): BMXL/BMLL, filas: tras la ultima se deja de leer (BMLL, NY = 1)
+                if(SRC_NY == 1'd1) src_enable <= 0;
+                SRC_NX <= REG.NX == 0 ? 12'd2048 : REG.NX;
+                SRC_NY <= SRC_NY - 1'd1;
+            end
+            else if(src_is_linear) begin
+                SRC_NX <= SRC_NX - SRC_POS_COUNT;
             end
             else if(src_nx_over) begin
                 // SRC_NY が 1->0 で転送元入力を禁止
@@ -934,7 +1067,7 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
             // 座標更新
             if(src_is_linear) begin
                 // 隣へ移動
-                if(!src_is_char) SRC_X <= SRC_X + SRC_POS_COUNT;
+                if(!src_is_char) SRC_X <= SRC_DIX ? (SRC_X - SRC_POS_COUNT) : (SRC_X + SRC_POS_COUNT);
             end
             else if(src_change_y) begin
                 // 次の行の準備
@@ -955,7 +1088,7 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
         else if(state == STATE_SRC_DEQUEUE) begin
             // 転送先側の VRAM データが必要かどうかをチェック
             if(!(dst_is_linear || dst_is_xy))               req_dst_vram <= 0;  // VRAM に出力しない場合は必要なし
-            else if(BIT_MASK != 32'hFFFF_FFFF)              req_dst_vram <= 1;  // ビットマスクに抜けがある場合は必要
+            else if(bit_mask_c != 32'hFFFF_FFFF)            req_dst_vram <= 1;  // ビットマスクに抜けがある場合は必要 (V9990 Pro: con el recorte)
             else if(REG.TP)                                 req_dst_vram <= 1;  // 透明色を使う場合は必要
             else if(REG.LO != 4'b1100 && REG.LO != 4'b0011) req_dst_vram <= 1;  // ビット演算を行う場合は必要
             else                                            req_dst_vram <= 0;  // それ以外は必要なし
@@ -993,7 +1126,7 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
                 if(dst_is_linear) begin
                     CMD_MEM.ADDR_MODE <= T9990_REG::DSPM_BITMAP;   // VRAM0/1 = LSB 固定
                     CMD_MEM.OE_n <= 0;
-                    CMD_MEM.ADDR <= {DST_X[18:2], 2'b00};
+                    CMD_MEM.ADDR <= lin_word(DST_X, DST_CLRM);
                     CMD_MEM.DIN_SIZE <= RAM::DIN_SIZE_32;
                     state <= STATE_DST_READ_VRAM_WAIT_ACK;
                 end
@@ -1061,48 +1194,48 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
                 // 1ドット毎に 0 と比較してライトデータを作成
                 if(DST_CLRM == T9990_REG::CLRM_2BPP) begin
                     WRT_DATA <= {
-                        (masked_src_data_le[31:30] != 0) ? LOGOP[31:30] : DST_DATA[31:30],
-                        (masked_src_data_le[29:28] != 0) ? LOGOP[29:28] : DST_DATA[29:28],
-                        (masked_src_data_le[27:26] != 0) ? LOGOP[27:26] : DST_DATA[27:26],
-                        (masked_src_data_le[25:24] != 0) ? LOGOP[25:24] : DST_DATA[25:24],
-                        (masked_src_data_le[23:22] != 0) ? LOGOP[23:22] : DST_DATA[23:22],
-                        (masked_src_data_le[21:20] != 0) ? LOGOP[21:20] : DST_DATA[21:20],
-                        (masked_src_data_le[19:18] != 0) ? LOGOP[19:18] : DST_DATA[19:18],
-                        (masked_src_data_le[17:16] != 0) ? LOGOP[17:16] : DST_DATA[17:16],
-                        (masked_src_data_le[15:14] != 0) ? LOGOP[15:14] : DST_DATA[15:14],
-                        (masked_src_data_le[13:12] != 0) ? LOGOP[13:12] : DST_DATA[13:12],
-                        (masked_src_data_le[11:10] != 0) ? LOGOP[11:10] : DST_DATA[11:10],
-                        (masked_src_data_le[ 9: 8] != 0) ? LOGOP[ 9: 8] : DST_DATA[ 9: 8],
-                        (masked_src_data_le[ 7: 6] != 0) ? LOGOP[ 7: 6] : DST_DATA[ 7: 6],
-                        (masked_src_data_le[ 5: 4] != 0) ? LOGOP[ 5: 4] : DST_DATA[ 5: 4],
-                        (masked_src_data_le[ 3: 2] != 0) ? LOGOP[ 3: 2] : DST_DATA[ 3: 2],
-                        (masked_src_data_le[ 1: 0] != 0) ? LOGOP[ 1: 0] : DST_DATA[ 1: 0]
+                        (src_data_le[31:30] != 0) ? wr_mask[31:30] : DST_DATA[31:30],
+                        (src_data_le[29:28] != 0) ? wr_mask[29:28] : DST_DATA[29:28],
+                        (src_data_le[27:26] != 0) ? wr_mask[27:26] : DST_DATA[27:26],
+                        (src_data_le[25:24] != 0) ? wr_mask[25:24] : DST_DATA[25:24],
+                        (src_data_le[23:22] != 0) ? wr_mask[23:22] : DST_DATA[23:22],
+                        (src_data_le[21:20] != 0) ? wr_mask[21:20] : DST_DATA[21:20],
+                        (src_data_le[19:18] != 0) ? wr_mask[19:18] : DST_DATA[19:18],
+                        (src_data_le[17:16] != 0) ? wr_mask[17:16] : DST_DATA[17:16],
+                        (src_data_le[15:14] != 0) ? wr_mask[15:14] : DST_DATA[15:14],
+                        (src_data_le[13:12] != 0) ? wr_mask[13:12] : DST_DATA[13:12],
+                        (src_data_le[11:10] != 0) ? wr_mask[11:10] : DST_DATA[11:10],
+                        (src_data_le[ 9: 8] != 0) ? wr_mask[ 9: 8] : DST_DATA[ 9: 8],
+                        (src_data_le[ 7: 6] != 0) ? wr_mask[ 7: 6] : DST_DATA[ 7: 6],
+                        (src_data_le[ 5: 4] != 0) ? wr_mask[ 5: 4] : DST_DATA[ 5: 4],
+                        (src_data_le[ 3: 2] != 0) ? wr_mask[ 3: 2] : DST_DATA[ 3: 2],
+                        (src_data_le[ 1: 0] != 0) ? wr_mask[ 1: 0] : DST_DATA[ 1: 0]
                     };
                 end
                 else if(DST_CLRM == T9990_REG::CLRM_4BPP) begin
                     WRT_DATA <= {
-                        (masked_src_data_le[31:28] != 0) ? LOGOP[31:28] : DST_DATA[31:28],
-                        (masked_src_data_le[27:24] != 0) ? LOGOP[27:24] : DST_DATA[27:24],
-                        (masked_src_data_le[23:20] != 0) ? LOGOP[23:20] : DST_DATA[23:20],
-                        (masked_src_data_le[19:16] != 0) ? LOGOP[19:16] : DST_DATA[19:16],
-                        (masked_src_data_le[15:12] != 0) ? LOGOP[15:12] : DST_DATA[15:12],
-                        (masked_src_data_le[11: 8] != 0) ? LOGOP[11: 8] : DST_DATA[11: 8],
-                        (masked_src_data_le[ 7: 4] != 0) ? LOGOP[ 7: 4] : DST_DATA[ 7: 4],
-                        (masked_src_data_le[ 3: 0] != 0) ? LOGOP[ 3: 0] : DST_DATA[ 3: 0]
+                        (src_data_le[31:28] != 0) ? wr_mask[31:28] : DST_DATA[31:28],
+                        (src_data_le[27:24] != 0) ? wr_mask[27:24] : DST_DATA[27:24],
+                        (src_data_le[23:20] != 0) ? wr_mask[23:20] : DST_DATA[23:20],
+                        (src_data_le[19:16] != 0) ? wr_mask[19:16] : DST_DATA[19:16],
+                        (src_data_le[15:12] != 0) ? wr_mask[15:12] : DST_DATA[15:12],
+                        (src_data_le[11: 8] != 0) ? wr_mask[11: 8] : DST_DATA[11: 8],
+                        (src_data_le[ 7: 4] != 0) ? wr_mask[ 7: 4] : DST_DATA[ 7: 4],
+                        (src_data_le[ 3: 0] != 0) ? wr_mask[ 3: 0] : DST_DATA[ 3: 0]
                     };
                 end
                 else if(DST_CLRM == T9990_REG::CLRM_8BPP) begin
                     WRT_DATA <= {
-                        (masked_src_data_le[31:24] != 0) ? LOGOP[31:24] : DST_DATA[31:24],
-                        (masked_src_data_le[23:16] != 0) ? LOGOP[23:16] : DST_DATA[23:16],
-                        (masked_src_data_le[15: 8] != 0) ? LOGOP[15: 8] : DST_DATA[15: 8],
-                        (masked_src_data_le[ 7: 0] != 0) ? LOGOP[ 7: 0] : DST_DATA[ 7: 0]
+                        (src_data_le[31:24] != 0) ? wr_mask[31:24] : DST_DATA[31:24],
+                        (src_data_le[23:16] != 0) ? wr_mask[23:16] : DST_DATA[23:16],
+                        (src_data_le[15: 8] != 0) ? wr_mask[15: 8] : DST_DATA[15: 8],
+                        (src_data_le[ 7: 0] != 0) ? wr_mask[ 7: 0] : DST_DATA[ 7: 0]
                     };
                 end
                 else begin
                     WRT_DATA <= {
-                        (masked_src_data_le[31:16] != 0) ? LOGOP[31:16] : DST_DATA[31:16],
-                        (masked_src_data_le[15: 0] != 0) ? LOGOP[15: 0] : DST_DATA[15: 0]
+                        (src_data_le[31:16] != 0) ? wr_mask[31:16] : DST_DATA[31:16],
+                        (src_data_le[15: 0] != 0) ? wr_mask[15: 0] : DST_DATA[15: 0]
                     };
                 end
             end
@@ -1121,7 +1254,7 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
             if(dst_is_linear) begin
                 CMD_MEM.ADDR_MODE <= T9990_REG::DSPM_BITMAP;   // VRAM0/1 = LSB 固定
                 CMD_MEM.WE_n <= 0;
-                CMD_MEM.ADDR <= {DST_X[18:2], 2'b00};
+                CMD_MEM.ADDR <= lin_word(DST_X, DST_CLRM);
                 CMD_MEM.DIN <= WRT_DATA;
                 CMD_MEM.DIN_SIZE <= RAM::DIN_SIZE_32;
                 state <= STATE_DST_WRITE_VRAM_WAIT_ACK;
@@ -1203,18 +1336,9 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
         else if(state == STATE_DST_WRITE_WAIT) begin
             if(!CMD_MEM.BUSY && !P2_VDP_TO_CPU.ACK) begin
                 // 残り回数
-                if(dst_is_linear) begin
-                    DST_NX <= DST_NX - DST_POS_COUNT;
-
-                    // 終わり?
-                    if(DST_NX <= DST_POS_COUNT) begin
-                        state <= STATE_COMPLETE;
-                    end
-                    else begin
-                        state <= src_is_bytechr ? STATE_SETUP2 : STATE_SRC_IN;
-                    end
-                end
-                else if(dst_nx_over) begin
+                // V9990B6 (25-11-2026): la parte lineal (BMLX, BMLL) cambia de fila como la de la pantalla (BMLX
+                // escribe NX * NY puntos seguidos; antes acababa tras la primera fila). BMLL tiene NY = 1.
+                if(dst_nx_over) begin
                     DST_NX <= REG.NX == 0 ? 12'd2048 : REG.NX;
                     DST_NY <= DST_NY - 1'd1;
 
@@ -1233,10 +1357,10 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
 
                 // 座標更新
                 if(dst_is_linear) begin
-                    DST_X <= DST_X + DST_POS_COUNT;
+                    DST_X <= DST_DIX ? (DST_X - DST_POS_COUNT) : (DST_X + DST_POS_COUNT);
                 end
                 else if(dst_change_y) begin
-                    DST_X <= REG.DX;
+                    DST_X <= dst_is_cpu ? 21'd0 : {10'd0, REG.DX};   // 25-11: LMCM no usa DX
                     DST_Y <= REG.DIY ? (DST_Y - 1'd1) : (DST_Y + 1'd1);
                 end
                 else if(dst_change_x) begin
@@ -1458,14 +1582,14 @@ module T9990_BLIT_CALC_COUNT (
     input wire [1:0]    CLRM,
     input wire          DIX,
     input wire [3:0]    OFFSET,
-    input wire [18:0]   REMAIN,
+    input wire [19:0]   REMAIN,
     output reg [4:0]    COUNT
 );
     // 1クロック目
     reg [4:0] remain;
     always_ff @(posedge CLK) begin
         if(IS_POINT) remain <= 5'd1;
-        else         remain <= (REMAIN[18:4] != 0) ? 5'd16 : REMAIN[3:0];
+        else         remain <= (REMAIN[19:4] != 0) ? 5'd16 : REMAIN[3:0];
     end
 
     reg [4:0] count;

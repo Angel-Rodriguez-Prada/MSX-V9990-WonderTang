@@ -436,6 +436,10 @@ end
                 if(!RESET_n)                                         Secondary[process_ch].DOUT <= 0;
                 else if(done_ch[process_ch] && proc_rw[process_ch]) Secondary[process_ch].DOUT <= Primary.DOUT;
             end
+            always_ff @(posedge CLK or negedge RESET_n) begin     // V9990 Pro: la segunda palabra de DIN_SIZE_64
+                if(!RESET_n)                                         Secondary[process_ch].DOUT2 <= 0;
+                else if(done_ch[process_ch] && proc_rw[process_ch]) Secondary[process_ch].DOUT2 <= Primary.DOUT2;
+            end
 
             // ACK_n 更新
             always_ff @(posedge CLK or negedge RESET_n) begin

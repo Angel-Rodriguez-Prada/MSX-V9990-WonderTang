@@ -78,10 +78,11 @@ module T9990 #(
     output wire         RAM_OE_n,           // 読み出し要求
     output wire         RAM_WE_n,           // 書き込み要求
     output wire         RAM_RFSH_n,         // リフレッシュ要求
-    output wire [18:0]  RAM_ADDR,           // RAM のアドレス
+    output wire [20:0]  RAM_ADDR,           // RAM のアドレス (V9990 Pro: bits 20-19 el banco de 512 KB)
     output wire [31:0]  RAM_DIN,            // RAM へ書くデータが出力される
     output wire [2:0]   RAM_DIN_SIZE,       // アクセスのビット幅 0=8bit, 2=32bit
     input wire [31:0]   RAM_DOUT,           // RAM から読んだデータ
+    input wire [31:0]   RAM_DOUT2,          // V9990 Pro: la segunda palabra (256 colores en B5/B6)
 
     // ビデオ出力
     output wire         HS,                 // HSYNC(正論理)
@@ -95,13 +96,17 @@ module T9990 #(
     output wire         HSCN,               // HSCN
     output wire         IL,                 // インターレースモード
     output wire         EO,                 // 奇数/偶数 (V9990TANG: paridad del campo alineada con VS)
-    output wire         PAL                 // V9990TANG: 1 = el cuadro en curso es el de 313 lineas (cambia con VS)
+    output wire         PAL,                // V9990TANG: 1 = el cuadro en curso es el de 313 lineas (cambia con VS)
+    output wire [39:0]  PRO_CAPA            // V9990 Pro (fase 5): escrituras de la capa transparente (ver t9990_port.sv)
 );
 
 //`define DISABLE_SP
 //`define DISABLE_P1A
 //`define DISABLE_P1B
 //`define DISABLE_BD
+// V9990 Pro Escritorio sin la copia escalada y girada (23-11-2026: Angel prefiere las ventanas por hardware,
+// y con las dos no cabe): lo enciende build_v9990_pro_escritorio_xtal_b.tcl en su copia
+//`define PRO_SIN_GIRO
 
     /***************************************************************
      * ソフトウェアリセット
@@ -156,6 +161,7 @@ module T9990 #(
     T9990_PALETTE_IF        PALETTE();      // V9990TANG: era "PAL" (ahora es el nombre de la salida PAL)
 
     T9990_PORT u_port (
+        .HW_RESET_n(RESET_n),
         .RESET_n(rst_flag),
         .CLK,
 
@@ -184,8 +190,122 @@ module T9990 #(
         .REG,
 
         //
-        .CMD_START
+        .CMD_START,
+
+        // V9990 Pro: el enchufe
+        .PRO(PRO_BUS)
     );
+
+    /***************************************************************
+     * V9990 Pro (v9990/pro, docs/pro-*.md en C:\msx-v9990\docs): las
+     * funciones de la Pro, fuera del nucleo. El nucleo solo tiene los
+     * enchufes: PRO_BUS (el puerto), los PRO_* de REG (recorte, barras,
+     * bancos y 256 colores) y EXT_MEM (la tercera entrada del reparto de
+     * la memoria, para el coprocesador). Sin la Pro, los enchufes quedan
+     * como un V9990 normal.
+     ***************************************************************/
+    T9990_PRO_BUS_IF    PRO_BUS();
+    T9990_CMD_MEM_IF    EXT_MEM();
+    // las ventanas por hardware (Escritorio): lo que les da el nucleo
+    T9990_PRO_VEN_IF    PRO_VEN();
+    logic [1:0]         BP_BANK;
+    generate if(CONFIG::ENABLE_PRO != 0) begin : g_pro
+        T9990_GIRO_IF GIRO();
+        T9990_RAP_IF  RAP();
+        T9990_CMD_MEM_IF GIRO_MEM();
+        T9990_CMD_MEM_IF RAP_MEM();
+        logic HS;
+`ifdef PRO_SIN_GIRO
+        localparam bit PRO_GIRO = 0;
+`else
+        localparam bit PRO_GIRO = 1;
+`endif
+        T9990_PRO #(.CON_GIRO(PRO_GIRO)) u_pro (
+            .RESET_n(rst_flag),
+            .CLK,
+            .BUS(PRO_BUS),
+            .REG,
+            .GIRO,
+            .RAP,
+            .HS,
+            .VEN(PRO_VEN),
+            .PRO_CAPA
+        );
+`ifndef PRO_SIN_GIRO
+        T9990_PRO_GIRO u_giro (
+            .RESET_n(rst_flag),
+            .CLK,
+            .GIRO,
+            .REG,
+            .MEM(GIRO_MEM)
+        );
+`else
+        // sin la copia girada: nadie la arranca (E#2 bit 6 a 0) y no usa la memoria
+        assign GIRO.BUSY = 0;
+        assign GIRO.FIN  = 0;
+        assign GIRO_MEM.OE_n = 1;
+        assign GIRO_MEM.WE_n = 1;
+        assign GIRO_MEM.ADDR = 0;
+        assign GIRO_MEM.BANK = 0;
+        assign GIRO_MEM.DIN  = 0;
+        assign GIRO_MEM.DIN_SIZE = RAM::DIN_SIZE_32;
+        assign GIRO_MEM.ADDR_MODE = 0;
+`endif
+        T9990_PRO_RAPIDO u_rapido (         // las ordenes rapidas (pro_rapido.sv)
+            .RESET_n(rst_flag),
+            .CLK,
+            .HS,
+            .RAP,
+            .REG,
+            .MEM(RAP_MEM)
+        );
+        T9990_PRO_MEM_MUX u_ext_mux (       // las dos comparten EXT_MEM (nunca a la vez)
+            .SEL_RAP(RAP.BUSY),
+            .MEM(EXT_MEM),
+            .GIRO(GIRO_MEM),
+            .RAP(RAP_MEM)
+        );
+    end
+    else begin : g_sin_pro
+        assign PRO_BUS.R61 = 8'hFF;
+        assign PRO_BUS.R62 = 8'hFF;
+        assign PRO_BUS.R63 = 8'hFF;
+        assign PRO_BUS.DIVERT = 0;
+        assign PRO_BUS.DRAIN_WE = 0;
+        assign PRO_BUS.DRAIN_IDX = 0;
+        assign PRO_BUS.DRAIN_DATA = 0;
+        assign PRO_BUS.DRAIN_START = 0;
+        assign PRO_BUS.BUSY = 0;
+        assign PRO_BUS.CE_EXT = 0;
+        assign PRO_BUS.CE_INTR = 0;
+        assign REG.PRO_CLIP = 0;
+        assign REG.PRO_CX0 = 0;
+        assign REG.PRO_CY0 = 0;
+        assign REG.PRO_CX1 = 0;
+        assign REG.PRO_CY1 = 0;
+        assign REG.PRO_BARS = 0;
+        assign REG.PRO_TOP = 0;
+        assign REG.PRO_BOT = 0;
+        assign REG.PRO_BCPU = 0;
+        assign REG.PRO_BSRC = 0;
+        assign REG.PRO_BDST = 0;
+        assign REG.PRO_B8 = 0;
+        assign REG.PRO_P256 = 0;
+        assign REG.PRO_PGRP = 0;
+        assign EXT_MEM.OE_n = 1;
+        assign EXT_MEM.WE_n = 1;
+        assign EXT_MEM.ADDR = 0;
+        assign EXT_MEM.BANK = 0;
+        assign EXT_MEM.DIN = 0;
+        assign EXT_MEM.DIN_SIZE = RAM::DIN_SIZE_32;
+        assign EXT_MEM.ADDR_MODE = 0;
+        assign PRO_CAPA = 0;
+        assign PRO_VEN.OVR = 0;
+        assign PRO_VEN.X = 0;
+        assign PRO_VEN.Y = 0;
+        assign PRO_VEN.BANK = 0;
+    end
+    endgenerate
 
     /***************************************************************
      * モード設定に従ってモジュールの動作を禁止する
@@ -261,9 +381,35 @@ module T9990 #(
     wire         IL_BG = REG.ILM && REG.EO && !REG.HSCN;    // misma condicion que BG_Y en T9990_TIMING
     logic [12:0] SCAY_EFF;
     logic [8:0]  SCBY_EFF;
+    // V9990B6 0.4: VOFS llega 1 ciclo mas tarde (ver T9990_PORT): el byte bajo de SCAY/SCBY, tambien,
+    // para que la escritura y su reinicio de la cuenta sigan entrando en el mismo ciclo. Con la Pro no:
+    // alli la escritura de P#3 ya va registrada (w3) y vdp_reg cambia en el mismo flanco que VOFS.
+    logic [7:0]  SCAY_LO_D, SCBY_LO_D;
     always_ff @(posedge CLK) begin
-        SCAY_EFF <= {SCAY_HI, REG.SCAY[7:0]} - (IL_BG ? {3'd0, VOFS_A, 1'b0} : {4'd0, VOFS_A});
-        SCBY_EFF <= {SCBY_HI, REG.SCBY[7:0]} - (IL_BG ? {VOFS_B[7:0], 1'b0} : VOFS_B);
+        SCAY_LO_D <= (CONFIG::ENABLE_PRO != 0) ? 8'd0 : REG.SCAY[7:0];
+        SCBY_LO_D <= (CONFIG::ENABLE_PRO != 0) ? 8'd0 : REG.SCBY[7:0];
+        SCAY_EFF <= {SCAY_HI, (CONFIG::ENABLE_PRO != 0) ? REG.SCAY[7:0] : SCAY_LO_D} - (IL_BG ? {3'd0, VOFS_A, 1'b0} : {4'd0, VOFS_A});
+        SCBY_EFF <= {SCBY_HI, (CONFIG::ENABLE_PRO != 0) ? REG.SCBY[7:0] : SCBY_LO_D} - (IL_BG ? {VOFS_B[7:0], 1'b0} : VOFS_B);
+    end
+    // V9990 Pro: barras fijas (docs/pro-fase1.md). En mapa de bits, las lineas de pantalla por encima
+    // de PRO_TOP y desde PRO_BOT (si no es 0) se ven sin scroll (X = Y = 0: la linea L muestra la fila L
+    // de la imagen). Sin la Pro, nada cambia.
+    // 27-11-2026: la barra se decide con la linea SIGUIENTE (BG_LINE_NEXT de T9990_TIMING, la cuenta de
+    // lineas sin el EO del entrelazado) durante la linea anterior y cambia en BG_START, antes de que cambie
+    // BG_Y y de la primera lectura de la linea. Antes salia de BG_Y registrada dos veces: el scroll cambiaba
+    // 2 ciclos despues de BG_Y y la primera lectura (4 puntos a 8 bpp) de la primera linea de cada zona se
+    // hacia con la linea nueva y el scroll de la anterior (PROTEST pantalla 4 en la placa, banco +BARB1=1).
+    // Registrado (la comparacion va en su propio ciclo): R#7 -> linea -> comparacion -> scroll -> direccion
+    // del bitmap no cabia en un ciclo de 108 MHz (12,2 ns).
+    wire [8:0]  BG_LINE_NEXT;
+    logic       bp_bar_sig, bp_bar;
+    logic [10:0] BP_SCX;
+    logic [12:0] BP_SCY;
+    always_ff @(posedge CLK) begin
+        bp_bar_sig <= REG.PRO_BARS && (({1'b0, BG_LINE_NEXT} < REG.PRO_TOP) || (REG.PRO_BOT != 10'd0 && {1'b0, BG_LINE_NEXT} >= REG.PRO_BOT));
+        if (BG_START) bp_bar <= bp_bar_sig;
+        BP_SCX <= bp_bar ? 11'd0 : REG.SCAX;
+        BP_SCY <= bp_bar ? 13'd0 : SCAY_EFF;
     end
     logic field;
     logic pal_frame;
@@ -298,6 +444,7 @@ module T9990 #(
         .BG_START,
         .BG_X,
         .BG_Y,
+        .BG_LINE_NEXT,
         .MUX_VDE,
         .MUX_HDE,
         .VOFS_A,
@@ -331,6 +478,11 @@ module T9990 #(
     T9990_VDP_MEM_IF    BP_MEM();
     T9990_VDP_MEM_IF    PA_MEM();
     T9990_VDP_MEM_IF    PB_MEM();
+    // V9990 Pro Escritorio: lo que el nucleo da a las ventanas por hardware (PRO_VEN, mas arriba)
+    assign PRO_VEN.START = BG_START;
+    assign PRO_VEN.REQ   = BP_MEM.REQ;
+    assign PRO_VEN.LINE  = BG_Y;
+    assign PRO_VEN.VR    = STATUS.VR;
     T9990_RAM u_ram (
         .RESET_n(rst_flag),
         .CLK,
@@ -347,6 +499,8 @@ module T9990 #(
         .RAM_DIN,
         .RAM_DIN_SIZE,
         .RAM_DOUT,
+        .RAM_DOUT2,
+        .PRO_B8(REG.PRO_B8),
         .RAM_ACK_n,
 
         // TIMING
@@ -360,7 +514,8 @@ module T9990 #(
         .SP_MEM,    // SPRITE
         .BP_MEM,    // BITMAP
         .PA_MEM,    // PATTERN A
-        .PB_MEM     // PATTERN B
+        .PB_MEM,    // PATTERN B
+        .BP_BANK    // V9990 Pro Escritorio: el banco de la lectura del bitmap (ventanas)
     );
 
     /***************************************************************
@@ -382,7 +537,10 @@ module T9990 #(
         .CPU_MEM,
 
         // VDP CMD MEM I/F
-        .CMD_MEM
+        .CMD_MEM,
+
+        // V9990 Pro: el coprocesador
+        .EXT_MEM
     );
 
     /***************************************************************
@@ -435,7 +593,16 @@ module T9990 #(
     logic [8:0] cur_line_q;
     always_ff @(posedge CLK or negedge rst_flag) begin
         if(!rst_flag) cur_line_q <= 0;
-        else          cur_line_q <= cur_line - (REG.ILM ? 9'd2 : 9'd1);
+        // V9990B6 (25-11-2026): IL no vale en B5/B6 (manual p. 81): alli Y + 1 aunque IL = 1
+        else          cur_line_q <= cur_line - ((REG.ILM && !REG.HSCN) ? 9'd2 : 9'd1);
+    end
+    // V9990B6 (25-11-2026, revision contra el manual de Yamaha, p. 32 y 36: "The vertical display position
+    // is the specified Y co-ordinate plus 1"): los sprites de P1/P2 tambien salen en Y + 1, como los
+    // cursores. Antes recibian SPR_Y sin restar y salian una linea mas arriba. Registrada, como cur_line_q.
+    logic [8:0] spr_line_q;
+    always_ff @(posedge CLK or negedge rst_flag) begin
+        if(!rst_flag) spr_line_q <= 0;
+        else          spr_line_q <= SPR_Y - 9'd1;
     end
 
 `ifndef DISABLE_SP
@@ -453,7 +620,7 @@ module T9990 #(
         // 座標
         .FETCH_START(BG_START),
         .OUT_START(SPR_START),
-        .VCNT(SPR_Y),
+        .VCNT(spr_line_q),
         .CUR_VCNT((ENABLE_CURSOR_EOR != 0) ? cur_line_q : SPR_Y),
 
         // MEM I/F
@@ -553,7 +720,7 @@ module T9990 #(
      * BP/BD
      ***************************************************************/
     logic [0:0] BP_PRI;
-    logic [5:0] BP_PA;
+    logic [7:0] BP_PA;          // V9990 Pro 0.5: 8 bits (paleta de 256)
     logic [15:0] BD_CLR;
 `ifndef DISABLE_BD
     T9990_BITMAP u_bp (
@@ -564,8 +731,8 @@ module T9990 #(
 
         // レジスタ
         .REG,
-        .SCX(REG.SCAX),
-        .SCY(SCAY_EFF),
+        .SCX(BP_SCX),           // V9990 Pro: sin scroll en las barras fijas
+        .SCY(BP_SCY),
 
         // 座標
         .START(BG_START),
@@ -574,6 +741,8 @@ module T9990 #(
 
         // MEM I/F
         .MEM(BP_MEM),
+        .VEN(PRO_VEN),          // V9990 Pro Escritorio: ventanas por hardware
+        .BANK(BP_BANK),
 
         // 出力
         .PRI(BP_PRI),
@@ -582,6 +751,7 @@ module T9990 #(
     );
 `else
     assign BP_MEM.ADDR = 0;
+    assign BP_BANK = 0;
     assign BP_PRI = 1;
     assign BP_PA = 0;
     assign BD_CLR = 16'b1_00000_00000_00000;
@@ -591,7 +761,7 @@ module T9990 #(
      * MUX
      ***************************************************************/
     logic [0:0] MUX_PRI;
-    logic [5:0] MUX_PA;
+    logic [7:0] MUX_PA;
     logic       MUX_EOR;
     logic       MUX_CUR;
     logic MUX_VDE;
@@ -604,7 +774,7 @@ module T9990 #(
     // el bitmap y sale con su temporizacion del hito 1.
     wire bmp_direct = (REG.DSPM == T9990_REG::DSPM_BITMAP) &&
                       ((REG.CLRM == T9990_REG::CLRM_16BPP) ||
-                       (REG.CLRM == T9990_REG::CLRM_8BPP && (REG.YAE || REG.PLTM != T9990_REG::PLTM_PALETTE)));
+                       (REG.CLRM == T9990_REG::CLRM_8BPP && REG.PLTM != T9990_REG::PLTM_PALETTE));   // 25-11: YAE solo con YJK/YUV
 
     T9990_PRIORITY #(
         .ENABLE_CURSOR_EOR(ENABLE_CURSOR_EOR)
@@ -616,6 +786,9 @@ module T9990 #(
         // アクティブ期間信号(イレーズ、ボーダー期間以外)
         .MUX_VDE,
         .MUX_HDE,
+        .P1(REG.DSPM == T9990_REG::DSPM_P1),
+        .PRX(REG.PRX),
+        .PRY(REG.PRY),
 
         // 各モジュールから出力されたデータ
         .SP_DISABLE,    .SP_PRI,    .SP_PA,     .SP_EOR,

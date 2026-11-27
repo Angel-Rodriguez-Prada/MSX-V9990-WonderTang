@@ -256,6 +256,7 @@ module SDRAM #(
             cmd_is_write <= 0;
             cmd_is_refresh <= 0;
             Ram.DOUT <= 0;
+            Ram.DOUT2 <= 0;
             sdram_DQ_OUT_ENA_n <= DQ_OUT_ENA_INACTIVE;
         end else begin
             // コマンド設定
@@ -522,6 +523,9 @@ module SDRAM #(
                             end
                             else if(save_din_size == RAM::DIN_SIZE_32_O) begin
                                 Ram.DOUT <= {SDRAM_DQ[31:24], SDRAM_DQ[15:8], Ram.DOUT[15:0]};
+                            end
+                            else if(save_din_size == RAM::DIN_SIZE_64) begin
+                                Ram.DOUT2 <= SDRAM_DQ[31:0];    // V9990 Pro: la segunda palabra de la rafaga
                             end
                         end
                     end

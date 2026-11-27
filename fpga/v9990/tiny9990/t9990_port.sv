@@ -233,6 +233,27 @@ interface T9990_REGISTER_IF;
     logic           AXE;
     logic           SCAYL_WR;   // MSXimus Z 21/10/2026: pulso de 1 ciclo, la CPU ha escrito R#17 (SCAY bajo)
     logic           SCBYL_WR;   // MSXimus Z 21/10/2026: idem R#21 (SCBY bajo)
+    // V9990 Pro (fase 1, docs/pro-fase1.md): recorte del blitter (registros extendidos E#4-E#12)
+    logic           PRO_CLIP;   // recorte encendido (y la Pro desbloqueada)
+    logic [10:0]    PRO_CX0;
+    logic [11:0]    PRO_CY0;
+    logic [10:0]    PRO_CX1;
+    logic [11:0]    PRO_CY1;
+    // V9990 Pro: barras fijas (E#16-E#20): en mapa de bits, las lineas < PRO_TOP y >= PRO_BOT (si no es 0)
+    // se ven sin scroll
+    logic           PRO_BARS;
+    logic [9:0]     PRO_TOP;
+    logic [9:0]     PRO_BOT;
+    // V9990 Pro: bancos de 512 KB de la VRAM (E#21-E#23): CPU por P#0, origen y destino del blitter
+    logic [1:0]     PRO_BCPU;
+    logic [1:0]     PRO_BSRC;
+    logic [1:0]     PRO_BDST;
+    // V9990 Pro: B5/B6 a 256 colores (8 bpp con HSCN, desbloqueada): el bitmap lee 64 bits
+    logic           PRO_B8;
+    // V9990 Pro 0.5: paleta de 256 (E#60): a 8 bpp con PLTM = 0, el byte entero elige la entrada; PGRP, los
+    // bits 7-6 del numero de entrada que escribe y lee la CPU por R#14/P#1 (sin la Pro, 0: la paleta de 64)
+    logic           PRO_P256;
+    logic [1:0]     PRO_PGRP;
 
 
     modport CPU ( output    SRS,    MCS,
@@ -258,7 +279,14 @@ interface T9990_REGISTER_IF;
                             WM,
                             FC,     BC,
                             OP,     AYM,    AYE,    AXM,    AXE,
-                            SCAYL_WR, SCBYL_WR
+                            SCAYL_WR, SCBYL_WR,
+                  input     PRO_BCPU, PRO_PGRP
+                );
+    // V9990 Pro (v9990/pro/pro.sv): los enchufes del nucleo para la Pro; sin la Pro, t9990.sv los deja a 0
+    modport PRO ( output    PRO_CLIP, PRO_CX0, PRO_CY0, PRO_CX1, PRO_CY1,
+                            PRO_BARS, PRO_TOP, PRO_BOT,
+                            PRO_BCPU, PRO_BSRC, PRO_BDST, PRO_B8, PRO_P256, PRO_PGRP,
+                  input     HSCN, CLRM
                 );
     modport VDP ( input     SRS,    MCS,
                             CVWA,   CVWAIH, CVRA,   CVRAIH,
@@ -283,7 +311,10 @@ interface T9990_REGISTER_IF;
                             WM,
                             FC,     BC,
                             OP,     AYM,    AYE,    AXM,    AXE,
-                            SCAYL_WR, SCBYL_WR
+                            SCAYL_WR, SCBYL_WR,
+                            PRO_CLIP, PRO_CX0, PRO_CY0, PRO_CX1, PRO_CY1,
+                            PRO_BARS, PRO_TOP, PRO_BOT,
+                            PRO_BCPU, PRO_BSRC, PRO_BDST, PRO_B8, PRO_P256
                 );
 endinterface
 
@@ -324,13 +355,13 @@ endinterface
  ***************************************************************/
 interface T9990_PALETTE_IF;
     logic           W_STROBE;
-    logic [5:0]     W_ADDR;
+    logic [7:0]     W_ADDR;         // V9990 Pro 0.5: 8 bits (paleta de 256); sin la Pro, b7-b6 = 0
     logic [1:0]     W_PTR;
     logic [5:0]     W_DATA;
     logic           W_ACK;
 
     logic           R_STROBE;
-    logic [5:0]     R_ADDR;
+    logic [7:0]     R_ADDR;
     logic [1:0]     R_PTR;
     logic [5:0]     R_DATA;
     logic           R_ACK;
@@ -350,9 +381,58 @@ interface T9990_PALETTE_IF;
 endinterface
 
 /***************************************************************
+ * V9990 Pro: el enchufe del puerto (las funciones, en v9990/pro).
+ * Sin la Pro (CONFIG::ENABLE_PRO = 0), t9990.sv pone el lado de la Pro
+ * como un V9990 normal: R#61-R#63 FFh y lo demas a 0.
+ ***************************************************************/
+/***************************************************************
+ * V9990 Pro Escritorio: el enchufe de las ventanas por hardware (v9990/pro/pro_ventanas.sv). En B5/B6,
+ * la palabra n de la linea se lee de (X, Y, BANK) en vez de la del fondo si OVR. Sin la Pro, OVR = 0.
+ ***************************************************************/
+interface T9990_PRO_VEN_IF;
+    logic           START;          // del nucleo: empieza la lectura de la linea (BG_START)
+    logic           REQ;            // ... una lectura del bitmap (BP_MEM.REQ)
+    logic [9:0]     LINE;           // ... la linea de la pantalla (BG_Y)
+    logic           VR;             // ... borrado vertical (STATUS.VR)
+    logic           OVR;            // de la Pro: esta palabra, de una ventana
+    logic [10:0]    X;              // ... su X en la VRAM
+    logic [12:0]    Y;              // ... su Y
+    logic [1:0]     BANK;           // ... su banco
+    modport PRO ( input START, REQ, LINE, VR, output OVR, X, Y, BANK );
+    modport BMP ( input OVR, X, Y, BANK );
+endinterface
+
+interface T9990_PRO_BUS_IF;
+    // del puerto a la Pro
+    logic           WR;             // escritura de un registro (P#3), un ciclo
+    logic           WR_COLA;        // ... y es de R#32-R#52 (y no un STOP)
+    logic           STOP;           // ... y es un STOP: R#52 con la orden 0
+    logic           RD61;           // lectura de R#61 (P#3), un ciclo
+    logic [5:0]     REGNUM;         // el registro elegido (P#4)
+    logic [7:0]     DIN;            // el dato de la escritura
+    logic           SRS;            // reset del V9990 (P#7)
+    logic           CE;             // el blitter trabaja
+    // de la Pro al puerto
+    logic [7:0]     R61, R62, R63;  // lo que se lee en R#61-R#63
+    logic           DIVERT;         // esta escritura de R#32-R#52 no va al registro ni arranca nada (va a la cola)
+    logic           DRAIN_WE;       // escribir DRAIN_DATA en R#(32 + DRAIN_IDX) (un ciclo)
+    logic [4:0]     DRAIN_IDX;
+    logic [7:0]     DRAIN_DATA;
+    logic           DRAIN_START;    // arrancar la orden del blitter (R#52 ya escrito), un ciclo
+    logic           BUSY;           // P#5 CE: la cola o el coprocesador trabajan
+    logic           CE_EXT;         // P#6 CE: el coprocesador trabaja
+    logic           CE_INTR;        // fin de una orden del coprocesador (interrupcion CE), un ciclo
+    modport CORE ( output WR, WR_COLA, STOP, RD61, REGNUM, DIN, SRS, CE,
+                   input  R61, R62, R63, DIVERT, DRAIN_WE, DRAIN_IDX, DRAIN_DATA, DRAIN_START, BUSY, CE_EXT, CE_INTR );
+    modport PRO  ( input  WR, WR_COLA, STOP, RD61, REGNUM, DIN, SRS, CE,
+                   output R61, R62, R63, DIVERT, DRAIN_WE, DRAIN_IDX, DRAIN_DATA, DRAIN_START, BUSY, CE_EXT, CE_INTR );
+endinterface
+
+/***************************************************************
  * I/O ポートモジュール
  ***************************************************************/
 module T9990_PORT (
+    input wire              HW_RESET_n,     // V9990B6 (25-11-2026): el reset de fuera (P#7 no lo borra SRS)
     input wire              RESET_n,
     input wire              CLK,
 
@@ -374,7 +454,10 @@ module T9990_PORT (
     T9990_PALETTE_IF.CPU            PAL,
 
     //
-    output reg              CMD_START
+    output reg              CMD_START,
+
+    // V9990 Pro: el enchufe (v9990/pro/pro.sv)
+    T9990_PRO_BUS_IF.CORE           PRO
 );
 
     /***************************************************************
@@ -503,6 +586,8 @@ module T9990_PORT (
         // KANJI_ROM_0..3 "not used in Gfx9000" y default -> 0xFF). P#4 y P#7 (solo escritura) tambien
         // dan FFh por la rama por defecto de abajo. Ya era asi en el tiny9990 (rama por defecto); se
         // deja explicito para que no dependa de ella.
+        // V9990 Pro: R#63 identidad, R#62 numero de registro extendido, R#61 su dato (FFh si esta bloqueada)
+        else if(det_r && MODE == 4'h3 && port4_regnum[5:0] >= 6'd61) CD_OUT <= pro_r6x;   // (registrado: ver pro_r6x)
         else if(det_r && MODE[3])                                    CD_OUT <= 8'hFF;           // P#8-P#15 read
 /*
         else if(det_r && MODE == 4'h3 && port4_regnum[5:0] == 6'd 6) CD_OUT <= vdp_reg[ 6];     // R#6 read
@@ -555,6 +640,7 @@ module T9990_PORT (
             CPU_MEM.OE_n <= 1;
             CPU_MEM.WE_n <= 1;
             CPU_MEM.ADDR <= 0;
+            CPU_MEM.BANK <= 0;
             CPU_MEM.DIN <= 0;
         end
         else if(vram_state == VRAM_IDLE) begin
@@ -566,6 +652,7 @@ module T9990_PORT (
                     CPU_MEM.WE_n <= 0;
                     CPU_MEM.OE_n <= 1;
                     CPU_MEM.ADDR <= vram_w_addr[18:0];
+                    CPU_MEM.BANK <= REG.PRO_BCPU;
                     CPU_MEM.DIN <= CD_IN;
                 end
 
@@ -574,6 +661,7 @@ module T9990_PORT (
                     CPU_MEM.WE_n <= 1;
                     CPU_MEM.OE_n <= 0;
                     CPU_MEM.ADDR <= vram_r_addr[18:0];
+                    CPU_MEM.BANK <= REG.PRO_BCPU;
                     CPU_MEM.DIN <= 0;
                 end
             //end
@@ -648,7 +736,7 @@ module T9990_PORT (
         // P#1 ライトチェック
         else if(det_w && MODE == 4'h1) begin
             PAL.W_DATA <= {CD_IN[7], CD_IN[4:0]};
-            PAL.W_ADDR <= REG.PLTA;
+            PAL.W_ADDR <= {REG.PRO_PGRP, REG.PLTA};
             PAL.W_PTR <= REG.PLTP;
             PAL.W_STROBE <= 1;
             palette_cd_update <= 0;
@@ -656,7 +744,7 @@ module T9990_PORT (
 
         // P#1 リードチェック
         else if(det_r && MODE == 4'h1) begin
-            PAL.R_ADDR <= REG.PLTA;
+            PAL.R_ADDR <= {REG.PRO_PGRP, REG.PLTA};
             PAL.R_PTR <= REG.PLTP;
             PAL.R_STROBE <= 1;
             palette_cd_update <= 0;
@@ -851,9 +939,10 @@ module T9990_PORT (
             //vdp_reg[54] <= 0;
 `endif
         end
+        else begin   // V9990 Pro: todo lo de abajo, fuera del reset (Gowin no admite asignaciones fuera de la rama del reset)
 
         // P#0 write
-        else if(det_w && MODE == 4'h0) begin
+        if(det_w && MODE == 4'h0) begin
             if(!REG.CVWAIH) begin
                 vdp_reg[0] <= vram_w_addr_inc[7:0];
                 vdp_reg[1] <= vram_w_addr_inc[15:8];
@@ -884,9 +973,10 @@ module T9990_PORT (
             end
         end
 
-        // P#3 write
-        else if( det_w && MODE == 4'h3) begin
-            if(port4_regnum[5:0] <= 6'd52) vdp_reg[port4_regnum[5:0]] <= CD_IN;
+        // P#3 write (registrada: w3, un ciclo despues de la escritura del Z80)
+        else if(w3) begin
+            // (R#0-R#31 nunca van a la cola: sin PRO.DIVERT en su camino)
+            if(w3_reg <= 6'd31 || (w3_reg <= 6'd52 && !PRO.DIVERT)) vdp_reg[w3_reg] <= w3_dat;
         end
 
         // V9990B6: final de PSET / ADVN (si el Z80 escribe en el mismo ciclo, gana el Z80)
@@ -897,6 +987,11 @@ module T9990_PORT (
             vdp_reg[39][3:0] <= STATUS.ADV_DY[11:8];
             vdp_reg[42]      <= STATUS.ADV_NY[7:0];
             vdp_reg[43][3:0] <= STATUS.ADV_NY[11:8];
+        end
+
+        // V9990 Pro: la cola de ordenes aplica un registro de R#32-R#52 (nunca a la vez que la CPU
+        // escribe en ellos: mientras la cola tiene algo, esas escrituras van a la cola)
+        if(PRO.DRAIN_WE) vdp_reg[6'd32 + PRO.DRAIN_IDX] <= PRO.DRAIN_DATA;
         end
     end
 
@@ -911,10 +1006,79 @@ module T9990_PORT (
         else if(det_w && MODE == 4'h4) port4_regnum <= CD_IN;                                                                   // P#4 write
     end
 
+    // V9990B6 (tiempos): la escritura de un registro por P#3, registrada. En el mismo ciclo no cabian
+    // CSW_n -> det_w y MODE -> el numero de registro -> la habilitacion de cada vdp_reg (con la cola de la
+    // Pro y el final de PSET/ADVN, R#38-R#39 tienen tres fuentes). El registro, el arranque de la orden
+    // (R#52), los avisos de R#17/R#21 y la Pro van todos un ciclo despues, en el mismo orden que antes;
+    // el Z80 tarda cientos de ciclos entre dos accesos. (port4_regnum avanza con det_w, como siempre:
+    // w3_reg guarda el de esta escritura.)
+    // Solo con la Pro (W3_REG): sin ella, en la V9990 sola y en la del texto, registrarla baraja la
+    // colocacion y empeora los tiempos (23-11: 112,7 -> 108,2 MHz), y w3 es la escritura tal cual.
+    localparam bit W3_REG = (CONFIG::ENABLE_PRO != 0);
+    logic       w3, w3_cola, w3_stop;
+    logic [5:0] w3_reg;
+    logic [7:0] w3_dat;
+    wire        w3_c      = det_w && MODE == 4'h3;
+    wire        w3_cola_c = w3_c && port4_regnum[5:0] >= 6'd32 && port4_regnum[5:0] <= 6'd52 &&
+                            !(port4_regnum[5:0] == 6'd52 && CD_IN[7:4] == 4'h0);
+    wire        w3_stop_c = w3_c && port4_regnum[5:0] == 6'd52 && CD_IN[7:4] == 4'h0;
+    generate if(W3_REG) begin : g_w3_reg
+        always_ff @(posedge CLK or negedge RESET_n) begin
+            if(!RESET_n) begin w3 <= 0; w3_cola <= 0; w3_stop <= 0; w3_reg <= 0; w3_dat <= 0; end
+            else begin
+                w3      <= w3_c;
+                w3_cola <= w3_cola_c;
+                w3_stop <= w3_stop_c;
+                w3_reg  <= port4_regnum[5:0];
+                w3_dat  <= CD_IN;
+            end
+        end
+    end
+    else begin : g_w3_directa
+        assign w3      = w3_c;
+        assign w3_cola = w3_cola_c;
+        assign w3_stop = w3_stop_c;
+        assign w3_reg  = port4_regnum[5:0];
+        assign w3_dat  = CD_IN;
+    end
+    endgenerate
+
     // MSXimus Z 21/10/2026: escrituras de R#17 / R#21, en el mismo flanco que el vdp_reg[] de arriba.
     // T9990_TIMING las usa para reiniciar la cuenta de lineas del plano (VOFS_A/VOFS_B).
-    assign REG.SCAYL_WR = det_w && (MODE == 4'h3) && (port4_regnum[5:0] == 6'd17);
-    assign REG.SCBYL_WR = det_w && (MODE == 4'h3) && (port4_regnum[5:0] == 6'd21);
+    // V9990B6 0.4: los dos van 1 ciclo despues de la escritura del Z80, para partir el camino MODE ->
+    // VOFS_A/VOFS_B de T9990_TIMING (que retrasa igual la linea y la ventana). Con W3_REG (la Pro) ya
+    // vienen de la escritura registrada, en el mismo flanco que vdp_reg; sin ella se registran aqui, y
+    // T9990 retrasa el SCAY/SCBY bajo (SCAY_LO_D) para que la escritura y el reinicio sigan juntos.
+    wire scayl_wr = w3 && (w3_reg == 6'd17);
+    wire scbyl_wr = w3 && (w3_reg == 6'd21);
+    generate if(W3_REG) begin : g_scyl_w3
+        assign REG.SCAYL_WR = scayl_wr;
+        assign REG.SCBYL_WR = scbyl_wr;
+    end
+    else begin : g_scyl_reg
+        always_ff @(posedge CLK or negedge RESET_n) begin
+            if(!RESET_n) begin REG.SCAYL_WR <= 0; REG.SCBYL_WR <= 0; end
+            else         begin REG.SCAYL_WR <= scayl_wr; REG.SCBYL_WR <= scbyl_wr; end
+        end
+    end
+    endgenerate
+
+    /***************************************************************
+     * V9990 Pro: el enchufe. Las funciones (registros extendidos, cola,
+     * letras, coprocesador) estan en v9990/pro (docs/pro-*.md en
+     * C:\msx-v9990\docs).
+     ***************************************************************/
+    assign PRO.WR     = w3;                 // la escritura registrada (ver w3)
+    assign PRO.WR_COLA = w3_cola;
+    assign PRO.STOP   = w3_stop;
+    assign PRO.RD61   = det_r && MODE == 4'h3 && port4_regnum[5:0] == 6'd61;
+    assign PRO.REGNUM = w3_reg;
+    assign PRO.DIN    = w3_dat;
+    assign PRO.SRS    = srs_ff;
+    // (tiempos) lo que se lee en R#61-R#63, elegido un ciclo antes: P#4 no cambia entre dos accesos del Z80
+    logic [7:0] pro_r6x;
+    always_ff @(posedge CLK) pro_r6x <= (port4_regnum[1:0] == 2'd3) ? PRO.R63 : (port4_regnum[1:0] == 2'd2) ? PRO.R62 : PRO.R61;
+    assign PRO.CE     = STATUS.CE;
 
     /***************************************************************
      * P#5 STATUS read
@@ -927,13 +1091,15 @@ module T9990_PORT (
             1'b0,
             mcs_ff,
             STATUS.EO,
-            STATUS.CE
+            STATUS.CE | PRO.BUSY            // V9990 Pro: ocupado tambien mientras la cola o el coprocesador trabajan
         };
 
     /***************************************************************
      * P#6 INTERRUPT FLAG read
      ***************************************************************/
-    wire [7:0] p6_cd_data = { 5'b00000, CE_save | STATUS.CE, HI_save | STATUS.HI, VI_save | STATUS.VI };
+    // V9990B6 (25-11-2026): b2 es la bandera de FIN de orden (manual p. 50, 76), no "en marcha": antes leia
+    // tambien STATUS.CE y la Pro ocupada, y un programa que esperaba mirando P#6 seguia antes de tiempo
+    wire [7:0] p6_cd_data = { 5'b00000, CE_save, HI_save | STATUS.HI, VI_save | STATUS.VI };
 
     /***************************************************************
      * P#6 INTERRUPT FLAG write / update
@@ -950,12 +1116,13 @@ module T9990_PORT (
             VI_save <= 0;
         end
         else if(MODE == 4'h6 && det_w) begin
-            CE_save <= CD_IN[2] ? 0 : CE_save;
-            HI_save <= CD_IN[1] ? 0 : HI_save;
-            VI_save <= CD_IN[0] ? 0 : VI_save;
+            // V9990B6 (25-11-2026): un suceso que llega en el mismo ciclo no se pierde
+            CE_save <= (CD_IN[2] ? 1'b0 : CE_save) | STATUS.CE_intr | PRO.CE_INTR;
+            HI_save <= (CD_IN[1] ? 1'b0 : HI_save) | STATUS.HI;
+            VI_save <= (CD_IN[0] ? 1'b0 : VI_save) | STATUS.VI;
         end
         else begin
-            CE_save <= CE_save | STATUS.CE_intr;
+            CE_save <= CE_save | STATUS.CE_intr | PRO.CE_INTR;
             HI_save <= HI_save | STATUS.HI;
             VI_save <= VI_save | STATUS.VI;
         end
@@ -964,12 +1131,21 @@ module T9990_PORT (
     /***************************************************************
      * P#7 write
      ***************************************************************/
-    always_ff @(posedge CLK or negedge RESET_n) begin
-        if(!RESET_n) begin
+    // V9990B6 (25-11-2026, manual p. 76): SRS = 1 deja en el estado del reset todos los puertos menos P#7, y el
+    // reset dura hasta que se escribe SRS = 0. Por eso P#7 va con el reset de fuera y con su propia deteccion
+    // de la escritura (la del resto del puerto esta en reset mientras SRS = 1). Antes era un pulso que borraba
+    // tambien P#7 (MCS incluido).
+    logic prev_csw_hw;
+    always_ff @(posedge CLK or negedge HW_RESET_n) begin
+        if(!HW_RESET_n) prev_csw_hw <= 1;
+        else            prev_csw_hw <= CSW_n;
+    end
+    always_ff @(posedge CLK or negedge HW_RESET_n) begin
+        if(!HW_RESET_n) begin
             srs_ff <= 0;
             mcs_ff <= 0;
         end
-        else if(det_w && MODE == 4'h7) begin
+        else if(prev_csw_hw && !CSW_n && MODE == 4'h7) begin
             srs_ff <= CD_IN[1];
             mcs_ff <= CD_IN[0];
         end
@@ -982,8 +1158,11 @@ module T9990_PORT (
         if(!RESET_n) begin
             CMD_START <= 0;
         end
-        else if(MODE == 4'h3 && det_w && port4_regnum[5:0] == 6'd52) begin
+        else if(w3 && w3_reg == 6'd52 && !PRO.DIVERT) begin
             CMD_START <= CONFIG::ENABLE_V9990_CMD;
+        end
+        else if(PRO.DRAIN_START) begin
+            CMD_START <= CONFIG::ENABLE_V9990_CMD;      // V9990 Pro: la siguiente orden de la cola
         end
         else begin
             CMD_START <= 0;

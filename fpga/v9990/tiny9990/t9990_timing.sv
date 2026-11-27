@@ -94,6 +94,7 @@ module T9990_TIMING #(
     output reg              BG_START,
     output reg [9:0]        BG_X,
     output reg [9:0]        BG_Y,       // V9990TANG: 10 bits (PAL entrelazado en B2/B4: 2 x 290 lineas)
+    output reg [8:0]        BG_LINE_NEXT,   // V9990 Pro (27-11-2026): la linea que empieza en el proximo H_BG_ACTIVE (barras fijas)
 
     output reg              MUX_VDE,    // MUX Vアクティブ期間
     output reg              MUX_HDE,    // MUX Hアクティブ期間
@@ -484,6 +485,13 @@ module T9990_TIMING #(
         if(!RESET_n)                             bg_y_cnt <= 0;
         else if(DCLK_EN && h_cnt == H_BG_ACTIVE) bg_y_cnt <= (v_cnt == V_BG_ACTIVE) ? 0 : bg_y_cnt_new;
     end
+    // V9990 Pro (27-11-2026): el valor que tomara bg_y_cnt en el proximo H_BG_ACTIVE (la linea de las barras
+    // fijas, sin el EO del entrelazado). Lo usa t9990.sv para decidir la barra antes de BG_START; sin la Pro
+    // no se usa y la sintesis lo quita.
+    always_ff @(posedge CLK or negedge RESET_n) begin
+        if(!RESET_n)    BG_LINE_NEXT <= 0;
+        else            BG_LINE_NEXT <= (v_cnt == V_BG_ACTIVE) ? 9'd0 : bg_y_cnt_new;
+    end
 
     always_ff @(posedge CLK or negedge RESET_n) begin
         if(!RESET_n)                                                     BG_Y <= 0;
@@ -789,10 +797,14 @@ module T9990_TIMING #(
     /***************************************************************
      * STATUS.HI
      ***************************************************************/
+    // V9990B6 0.4: H_HR_ACTIVE registrado para mclk_cnt (camino mcs_ff -> mclk_cnt); solo cambia con
+    // MCS/DCKM/HSCN/C25M, y T9990_CLOCK rearranca entonces el TG.
+    logic [9:0] h_hr_active_q;
+    always_ff @(posedge CLK) h_hr_active_q <= H_HR_ACTIVE;
     logic [10:0] mclk_cnt;
     always_ff @(posedge CLK or negedge RESET_n) begin
-        if(!RESET_n)                             mclk_cnt <= 0;
-        else if(DCLK_EN && h_cnt == H_HR_ACTIVE) mclk_cnt <= 0;
+        if(!RESET_n)                               mclk_cnt <= 0;
+        else if(DCLK_EN && h_cnt == h_hr_active_q) mclk_cnt <= 0;
         else if(CLK_MASTER_EN)                   mclk_cnt <= mclk_cnt + 1'd1;
     end
 
@@ -806,7 +818,8 @@ module T9990_TIMING #(
     always_ff @(posedge CLK or negedge RESET_n) begin
         if(!RESET_n)                                                        STATUS.HI <= 0;
         else if(!CLK_MASTER_EN)                                             STATUS.HI <= 0;
-        else if((mclk_cnt == {REG.IX, 6'b000000}) && (disp_line == REG.IL)) STATUS.HI <= 1;
+        // V9990B6 (25-11-2026): con IEHM (R#11 b7) en todas las lineas; si no, en la linea IL (manual p. 83)
+        else if((mclk_cnt == {REG.IX, 6'b000000}) && (REG.IEHM || disp_line == REG.IL)) STATUS.HI <= 1;
         else                                                                STATUS.HI <= 0;
     end
 
@@ -830,7 +843,20 @@ module T9990_TIMING #(
      *  disp_line; con el cuadro de la ventana alargado por un reajuste de R#16 v_cnt pasa de
      *  V_TOTAL, fuera de esta ventana.
      ***************************************************************/
-    wire vofs_win = TG_EN && (v_cnt > V_VR_ACTIVE) && (v_cnt <= V_VR_INACTIVE);
+    // V9990B6 0.4: la ventana y la linea, registradas (1 ciclo tarde, como REG.SCAYL_WR/SCBYL_WR de
+    // T9990_PORT) para partir el camino R#7 (HSCN) -> V_VR_ACTIVE -> VOFS_A/VOFS_B.
+    logic       vofs_win;
+    logic [8:0] vofs_line;
+    always_ff @(posedge CLK or negedge RESET_n) begin
+        if(!RESET_n) begin
+            vofs_win  <= 0;
+            vofs_line <= 0;
+        end
+        else begin
+            vofs_win  <= TG_EN && (v_cnt > V_VR_ACTIVE) && (v_cnt <= V_VR_INACTIVE);
+            vofs_line <= disp_line[8:0];
+        end
+    end
     logic disp_fs;
     always_ff @(posedge CLK or negedge RESET_n) begin
         if(!RESET_n) begin
@@ -848,8 +874,8 @@ module T9990_TIMING #(
             disp_fs <= REG.DISP;
         end
         else begin
-            if(REG.SCAYL_WR && disp_fs) VOFS_A <= disp_line[8:0];
-            if(REG.SCBYL_WR && disp_fs) VOFS_B <= disp_line[8:0];
+            if(REG.SCAYL_WR && disp_fs) VOFS_A <= vofs_line;
+            if(REG.SCBYL_WR && disp_fs) VOFS_B <= vofs_line;
         end
     end
 
@@ -913,7 +939,8 @@ module T9990_TIMING #(
         else if(cnt_init) hscn_dot <= 0;
         else if(DCLK_EN && hscn_dot != 10'h3FF) hscn_dot <= hscn_dot + 1'd1;
     end
-    wire [6:0] bp_group = (REG.CLRM == T9990_REG::CLRM_4BPP) ? bp_done[8:2] : bp_done[7:1];
+    // V9990 Pro: a 256 colores (PRO_B8) cada lectura son 64 bits = 8 puntos, como una de 4 bpp
+    wire [6:0] bp_group = (REG.CLRM == T9990_REG::CLRM_4BPP || REG.PRO_B8) ? bp_done[8:2] : bp_done[7:1];
     wire hscn_bp_ok = !REG.HSCN || (hscn_dot >= {bp_group, 5'd0} + 10'd2);
 
     wire ena_bp = (bp_cnt != 0) && REG.DISP && !STATUS.VR && hscn_bp_ok;
@@ -1004,7 +1031,8 @@ module T9990_TIMING #(
                 if(REG.HSCN) begin
                     // V9990B6: B5/B6, 640 puntos (+32 del desplazamiento fino); solo 2 y 4 bpp
                     bp_cnt <= (REG.CLRM == T9990_REG::CLRM_2BPP) ? 9'd42 :     // (640+32)*2/32
-                              (REG.CLRM == T9990_REG::CLRM_4BPP) ? 9'd84 : 9'd0; // (640+32)*4/32
+                              (REG.CLRM == T9990_REG::CLRM_4BPP) ? 9'd84 :     // (640+32)*4/32
+                              REG.PRO_B8                         ? 9'd84 : 9'd0; // V9990 Pro: (640+32)*8/64
                 end
                 else
                 case ({REG.MCS, REG.DCKM, REG.CLRM})

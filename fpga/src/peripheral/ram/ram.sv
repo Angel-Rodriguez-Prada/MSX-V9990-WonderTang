@@ -42,6 +42,7 @@ package RAM;
     localparam [2:0]    DIN_SIZE_32   = 3'b010;
     localparam [2:0]    DIN_SIZE_32_E = 3'b011; // 64bit アクセスして偶数アドレスを 32bit 分
     localparam [2:0]    DIN_SIZE_32_O = 3'b111; // 64bit アクセスして奇数アドレスを 32bit 分
+    localparam [2:0]    DIN_SIZE_64   = 3'b110; // V9990 Pro: lectura de 64 bits alineada a 8: bytes 0-3 en DOUT, 4-7 en DOUT2
 endpackage
 
 /***********************************************************************
@@ -54,6 +55,7 @@ interface RAM_IF #(parameter ADDR_BIT_WIDTH=24);
     logic                       RFSH_n;         // リフレッシュ信号
     logic [31:0]                DIN;            // ライトデータ
     logic [31:0]                DOUT;           // リードデータ
+    logic [31:0]                DOUT2;          // V9990 Pro: la segunda palabra de una lectura DIN_SIZE_64
     logic                       ACK_n;          // 応答
     logic [2:0]                 DIN_SIZE;       // R/Wデータサイズ
     logic                       TIMING;         // メモリアクセスタイミング信号
@@ -61,13 +63,13 @@ interface RAM_IF #(parameter ADDR_BIT_WIDTH=24);
     // ホスト側ポート
     modport HOST (
                     output ADDR, OE_n, WE_n, RFSH_n, DIN, DIN_SIZE,
-                    input  DOUT, ACK_n, TIMING
+                    input  DOUT, DOUT2, ACK_n, TIMING
                 );
 
     // メモリ側ポート
     modport DEVICE (
                     input  ADDR, OE_n, WE_n, RFSH_n, DIN, DIN_SIZE,
-                    output DOUT, ACK_n, TIMING
+                    output DOUT, DOUT2, ACK_n, TIMING
                 );
 
     // ダミー接続
@@ -111,11 +113,13 @@ module EXPANSION_RAM #(
                 always_ff @(posedge CLK or negedge RESET_n) begin
                     if(!RESET_n) begin
                         Secondary[num].DOUT    <= 0;
+                        Secondary[num].DOUT2   <= 0;
                         Secondary[num].ACK_n   <= 1;
                         Secondary[num].TIMING  <= 0;
                     end
                     else begin
                         Secondary[num].DOUT    <= Primary.DOUT;
+                        Secondary[num].DOUT2   <= Primary.DOUT2;
                         Secondary[num].ACK_n   <= Primary.ACK_n;
                         Secondary[num].TIMING  <= Primary.TIMING;
                     end
@@ -123,6 +127,7 @@ module EXPANSION_RAM #(
             end
             else begin
                 assign Secondary[num].DOUT    = Primary.DOUT;
+                assign Secondary[num].DOUT2   = Primary.DOUT2;
                 assign Secondary[num].ACK_n   = Primary.ACK_n;
                 assign Secondary[num].TIMING  = Primary.TIMING;
             end
@@ -182,6 +187,7 @@ module BYPASS_RAM (
     assign Primary.DIN      = Secondary.DIN;
     assign Primary.DIN_SIZE = Secondary.DIN_SIZE;
     assign Secondary.DOUT   = Primary.DOUT;
+    assign Secondary.DOUT2  = Primary.DOUT2;
     assign Secondary.ACK_n  = Primary.ACK_n;
     assign Secondary.TIMING = Primary.TIMING;
 

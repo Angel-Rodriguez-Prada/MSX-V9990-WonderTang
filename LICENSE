@@ -45,3 +45,27 @@ extracts *.sdf, which keep that header and copy unmodified cells and lines of
 the SDF written by Gowin, plus a comment; and the gw_sh logs *.log, which
 carry no header and are included unmodified. The other files in
 fpga/reports/ (check_build.txt, *.fs.txt, LEEME.txt, *.sdc) are covered by it.
+
+Exception: the V9990 Pro files written for this project, fpga/v9990/pro/*.sv
+and fpga/src/peripheral/video/pro_capa.sv, are covered instead by the MIT
+License, as their headers say:
+
+Copyright (c) 2026 Angel Rodriguez Prada
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

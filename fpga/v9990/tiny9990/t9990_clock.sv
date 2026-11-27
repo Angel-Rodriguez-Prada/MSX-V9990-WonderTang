@@ -88,7 +88,10 @@ module T9990_CLOCK (
     // los modos HSCN.
     // V9990B6: en HSCN (B5 y B6) el maestro es siempre el de 25 MHz: B5 va con la temporizacion de B6
     // (640x480 a 31,5 kHz, 400 lineas de imagen y bandas): el B5 de verdad (25 kHz) no es un modo HDMI.
-    assign CLK_MASTER_EN = (REG.HSCN ? CLK_25M_EN : (REG.MCS == T9990_REG::MCS_14MHZ ? CLK_14M_EN : CLK_21M_EN));
+    // V9990B6 0.4: la eleccion sale de prev_conf (CONF registrado: [4] MCS, [1] HSCN) y no de los
+    // registros del puerto, para partir el camino mcs_ff -> mclk_cnt de T9990_TIMING (CLK_BASE justo
+    // en 109 MHz). El cambio llega 1 ciclo tarde, dentro del rearranque que ya hace change_conf.
+    assign CLK_MASTER_EN = (prev_conf[1] ? CLK_25M_EN : (prev_conf[4] == T9990_REG::MCS_14MHZ ? CLK_14M_EN : CLK_21M_EN));
 
     /***************************************************************
      * マスタークロックを分周

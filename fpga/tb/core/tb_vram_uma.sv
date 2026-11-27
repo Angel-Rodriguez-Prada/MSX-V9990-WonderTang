@@ -43,10 +43,11 @@ module TB_VRAM_UMA #(
     input  wire         RAM_OE_n,
     input  wire         RAM_WE_n,
     input  wire         RAM_RFSH_n,
-    input  wire [18:0]  RAM_ADDR,
+    input  wire [20:0]  RAM_ADDR,           // V9990 Pro: bits 20-19 el banco de 512 KB
     input  wire [31:0]  RAM_DIN,
     input  wire [2:0]   RAM_DIN_SIZE,
     output wire [31:0]  RAM_DOUT,
+    output wire [31:0]  RAM_DOUT2,          // V9990 Pro: la segunda palabra de DIN_SIZE_64
     output wire         RAM_ACK_n
 );
     /***************************************************************
@@ -78,21 +79,24 @@ module TB_VRAM_UMA #(
     assign UmaRam[1].OE_n     = RAM_OE_n;
     assign UmaRam[1].WE_n     = RAM_WE_n;
     assign UmaRam[1].RFSH_n   = RAM_RFSH_n;
-    assign UmaRam[1].ADDR     = {5'b00000, RAM_ADDR};
+    assign UmaRam[1].ADDR     = {3'b000, RAM_ADDR};
     assign UmaRam[1].DIN      = RAM_DIN;
     assign UmaRam[1].DIN_SIZE = RAM_DIN_SIZE;
     assign RAM_REQ            = UmaRam[1].TIMING;
 
     // ACK_n / DOUT hacia el core, con retardo opcional
     logic [31:0] dout_q [0:63];
+    logic [31:0] dout2_q [0:63];
     logic        ack_q  [0:63];
     integer k;
     always @(posedge CLK) begin
         dout_q[0] <= UmaRam[1].DOUT;
+        dout2_q[0] <= UmaRam[1].DOUT2;
         ack_q[0]  <= UmaRam[1].ACK_n;
-        for (k = 1; k < 64; k = k + 1) begin dout_q[k] <= dout_q[k-1]; ack_q[k] <= ack_q[k-1]; end
+        for (k = 1; k < 64; k = k + 1) begin dout_q[k] <= dout_q[k-1]; dout2_q[k] <= dout2_q[k-1]; ack_q[k] <= ack_q[k-1]; end
     end
     assign RAM_DOUT  = (ACK_DELAY > 0) ? dout_q[ACK_DELAY-1] : UmaRam[1].DOUT;
+    assign RAM_DOUT2 = (ACK_DELAY > 0) ? dout2_q[ACK_DELAY-1] : UmaRam[1].DOUT2;
     assign RAM_ACK_n = (ACK_DELAY > 0) ? ack_q[ACK_DELAY-1]  : UmaRam[1].ACK_n;
 
     // canal 0: la RAM del MSX
@@ -123,9 +127,9 @@ module TB_VRAM_UMA #(
     localparam [6:0] ST_FETCH2 = ST_IDLE + 7'd7;    // STATE_FETCH_RDATA_2 = STATE_INACTIVE_ACK
     localparam [6:0] ST_END    = ST_IDLE + 7'd8;
 
-    reg [7:0] mem [0:524287];
+    reg [7:0] mem [0:2097151];      // V9990 Pro: 4 bancos de 512 KB (el banco 0, mem[0..7FFFFh], es la VRAM de siempre)
     integer i;
-    initial for (i = 0; i < 524288; i = i + 1) mem[i] = 8'h00;
+    initial for (i = 0; i < 2097152; i = i + 1) mem[i] = 8'h00;
 
     logic [6:0]  state;
     logic        begin_rd, begin_wr, begin_rfsh;
@@ -142,8 +146,8 @@ module TB_VRAM_UMA #(
     assign Primary.TIMING = (state == ST_IDLE);
 
     // desplazamiento dentro de la ventana de la VRAM (VRAM_BASE tiene los bits 18:0 a cero)
-    wire [18:0] sa = save_addr[18:0];
-    wire [31:0] sw = {mem[{sa[18:2], 2'd3}], mem[{sa[18:2], 2'd2}], mem[{sa[18:2], 2'd1}], mem[{sa[18:2], 2'd0}]};
+    wire [20:0] sa = 21'(save_addr - VRAM_BASE);   // V9990 Pro: con el banco (los bancos 1-3 dan la vuelta a los 8 MB en la SDRAM real)
+    wire [31:0] sw = {mem[{sa[20:2], 2'd3}], mem[{sa[20:2], 2'd2}], mem[{sa[20:2], 2'd1}], mem[{sa[20:2], 2'd0}]};
 
     always_ff @(posedge CLK or negedge RESET_n) begin
         if (!RESET_n) begin
@@ -169,7 +173,7 @@ module TB_VRAM_UMA #(
                 if (begin_rd || begin_wr) begin
                     save_addr <= Primary.ADDR; save_din <= Primary.DIN; save_size <= Primary.DIN_SIZE;
                     cmd_wr <= !Primary.WE_n; cmd_rd <= Primary.WE_n; cmd_rf <= 1'b0;
-                    if ((Primary.ADDR & 24'hF8_0000) != VRAM_BASE && Primary.ADDR >= 24'h10_0000)
+                    if ((24'(Primary.ADDR - VRAM_BASE) >= 24'h20_0000) && Primary.ADDR >= 24'h10_0000)
                         $display("AVISO tb_vram_uma: acceso fuera de la VRAM: %06h", Primary.ADDR);
                 end
                 else if (begin_rfsh) begin
@@ -178,30 +182,30 @@ module TB_VRAM_UMA #(
             end
 
             // escritura (STATE_READ_WRITE): mascaras DQM de sdram.sv
-            if (state == ST_RW && cmd_wr && (save_addr & 24'hF8_0000) == VRAM_BASE) begin
+            if (state == ST_RW && cmd_wr && (24'(save_addr - VRAM_BASE) < 24'h20_0000)) begin
                 n_wr <= n_wr + 1;
                 case (save_size)
                     RAM::DIN_SIZE_32_E: begin
-                        mem[{sa[18:3], 3'd0}] <= save_din[ 7: 0];
-                        mem[{sa[18:3], 3'd2}] <= save_din[15: 8];
-                        mem[{sa[18:3], 3'd4}] <= save_din[23:16];
-                        mem[{sa[18:3], 3'd6}] <= save_din[31:24];
+                        mem[{sa[20:3], 3'd0}] <= save_din[ 7: 0];
+                        mem[{sa[20:3], 3'd2}] <= save_din[15: 8];
+                        mem[{sa[20:3], 3'd4}] <= save_din[23:16];
+                        mem[{sa[20:3], 3'd6}] <= save_din[31:24];
                     end
                     RAM::DIN_SIZE_32_O: begin
-                        mem[{sa[18:3], 3'd1}] <= save_din[ 7: 0];
-                        mem[{sa[18:3], 3'd3}] <= save_din[15: 8];
-                        mem[{sa[18:3], 3'd5}] <= save_din[23:16];
-                        mem[{sa[18:3], 3'd7}] <= save_din[31:24];
+                        mem[{sa[20:3], 3'd1}] <= save_din[ 7: 0];
+                        mem[{sa[20:3], 3'd3}] <= save_din[15: 8];
+                        mem[{sa[20:3], 3'd5}] <= save_din[23:16];
+                        mem[{sa[20:3], 3'd7}] <= save_din[31:24];
                     end
                     RAM::DIN_SIZE_32: begin
-                        mem[{sa[18:2], 2'd0}] <= save_din[ 7: 0];
-                        mem[{sa[18:2], 2'd1}] <= save_din[15: 8];
-                        mem[{sa[18:2], 2'd2}] <= save_din[23:16];
-                        mem[{sa[18:2], 2'd3}] <= save_din[31:24];
+                        mem[{sa[20:2], 2'd0}] <= save_din[ 7: 0];
+                        mem[{sa[20:2], 2'd1}] <= save_din[15: 8];
+                        mem[{sa[20:2], 2'd2}] <= save_din[23:16];
+                        mem[{sa[20:2], 2'd3}] <= save_din[31:24];
                     end
                     RAM::DIN_SIZE_16: begin
-                        mem[{sa[18:1], 1'b0}] <= save_din[ 7: 0];
-                        mem[{sa[18:1], 1'b1}] <= save_din[15: 8];
+                        mem[{sa[20:1], 1'b0}] <= save_din[ 7: 0];
+                        mem[{sa[20:1], 1'b1}] <= save_din[15: 8];
                     end
                     default:            mem[sa] <= save_din[7:0];
                 endcase
@@ -212,11 +216,11 @@ module TB_VRAM_UMA #(
             // lectura
             if (state == ST_FETCH1 && cmd_rd) begin
                 if (save_size == RAM::DIN_SIZE_32_E)
-                    Primary.DOUT <= {mem[{sa[18:3], 3'd2}], mem[{sa[18:3], 3'd0}],
-                                     mem[{sa[18:3], 3'd2}], mem[{sa[18:3], 3'd0}]};
+                    Primary.DOUT <= {mem[{sa[20:3], 3'd2}], mem[{sa[20:3], 3'd0}],
+                                     mem[{sa[20:3], 3'd2}], mem[{sa[20:3], 3'd0}]};
                 else if (save_size == RAM::DIN_SIZE_32_O)
-                    Primary.DOUT <= {mem[{sa[18:3], 3'd3}], mem[{sa[18:3], 3'd1}],
-                                     mem[{sa[18:3], 3'd3}], mem[{sa[18:3], 3'd1}]};
+                    Primary.DOUT <= {mem[{sa[20:3], 3'd3}], mem[{sa[20:3], 3'd1}],
+                                     mem[{sa[20:3], 3'd3}], mem[{sa[20:3], 3'd1}]};
                 else case (save_addr[1:0])
                     2'd0: Primary.DOUT <= sw;
                     2'd1: Primary.DOUT <= {8'h00,  sw[31: 8]};
@@ -226,9 +230,11 @@ module TB_VRAM_UMA #(
             end
             if (state == ST_FETCH2 && cmd_rd) begin
                 if (save_size == RAM::DIN_SIZE_32_E)
-                    Primary.DOUT <= {mem[{sa[18:3], 3'd6}], mem[{sa[18:3], 3'd4}], Primary.DOUT[15:0]};
+                    Primary.DOUT <= {mem[{sa[20:3], 3'd6}], mem[{sa[20:3], 3'd4}], Primary.DOUT[15:0]};
                 else if (save_size == RAM::DIN_SIZE_32_O)
-                    Primary.DOUT <= {mem[{sa[18:3], 3'd7}], mem[{sa[18:3], 3'd5}], Primary.DOUT[15:0]};
+                    Primary.DOUT <= {mem[{sa[20:3], 3'd7}], mem[{sa[20:3], 3'd5}], Primary.DOUT[15:0]};
+                else if (save_size == RAM::DIN_SIZE_64)      // V9990 Pro: la segunda palabra de la rafaga
+                    Primary.DOUT2 <= {mem[{sa[20:3], 3'd7}], mem[{sa[20:3], 3'd6}], mem[{sa[20:3], 3'd5}], mem[{sa[20:3], 3'd4}]};
             end
         end
     end

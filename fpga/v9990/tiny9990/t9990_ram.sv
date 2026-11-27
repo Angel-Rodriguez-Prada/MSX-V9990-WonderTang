@@ -40,16 +40,17 @@ interface T9990_CPU_MEM_IF;
     logic           OE_n;
     logic           WE_n;
     logic [18:0]    ADDR;
+    logic [1:0]     BANK;           // V9990 Pro: banco de 512 KB (0 sin la Pro)
     logic [7:0]     DIN;
     logic [7:0]     DOUT;
     logic           BUSY;
     logic           REQ;
     modport CPU (
-                    output  OE_n, WE_n, ADDR, DIN,
+                    output  OE_n, WE_n, ADDR, BANK, DIN,
                     input   DOUT, BUSY, REQ//, ACK
                 );
     modport RAM (
-                    input   OE_n, WE_n, ADDR, DIN,
+                    input   OE_n, WE_n, ADDR, BANK, DIN,
                     output  DOUT, BUSY, REQ//, ACK
                 );
 endinterface
@@ -61,6 +62,7 @@ interface T9990_CMD_MEM_IF;
     logic           OE_n;
     logic           WE_n;
     logic [18:0]    ADDR;
+    logic [1:0]     BANK;           // V9990 Pro: banco de 512 KB (origen o destino; 0 sin la Pro)
     logic [31:0]    DIN;
     logic [31:0]    DOUT;
     logic           BUSY;
@@ -69,11 +71,11 @@ interface T9990_CMD_MEM_IF;
     logic [1:0]     ADDR_MODE;    // VRAM マッピングモード
 
     modport VDP (
-                    output  OE_n, WE_n, ADDR, DIN, DIN_SIZE, ADDR_MODE,
+                    output  OE_n, WE_n, ADDR, BANK, DIN, DIN_SIZE, ADDR_MODE,
                     input   DOUT, BUSY, REQ//, ACK
                 );
     modport RAM (
-                    input   OE_n, WE_n, ADDR, DIN, DIN_SIZE, ADDR_MODE,
+                    input   OE_n, WE_n, ADDR, BANK, DIN, DIN_SIZE, ADDR_MODE,
                     output  DOUT, BUSY, REQ//, ACK
                 );
 endinterface
@@ -86,6 +88,7 @@ interface T9990_VC_MEM_IF;
     logic           OE_n;
     logic           WE_n;
     logic [18:0]    ADDR;
+    logic [1:0]     BANK;           // V9990 Pro: banco de 512 KB de este acceso (0 sin la Pro)
     logic [31:0]    DIN;
     logic [2:0]     DIN_SIZE;
     logic           ACK;
@@ -94,11 +97,11 @@ interface T9990_VC_MEM_IF;
 
     modport VDP (
                     input   REQ, ACK, DOUT,
-                    output  OE_n, WE_n, ADDR, DIN, DIN_SIZE, ADDR_MODE
+                    output  OE_n, WE_n, ADDR, BANK, DIN, DIN_SIZE, ADDR_MODE
                 );
     modport RAM (
                     output  REQ, ACK, DOUT,
-                    input   OE_n, WE_n, ADDR, DIN, DIN_SIZE, ADDR_MODE
+                    input   OE_n, WE_n, ADDR, BANK, DIN, DIN_SIZE, ADDR_MODE
                 );
 endinterface
 
@@ -110,13 +113,14 @@ interface T9990_VDP_MEM_IF;
     logic [18:0]    ADDR;   // アドレス問い合わせに対する応答
     logic           ACK;    // メモリ読み出し完了フラグ
     logic [31:0]    DOUT;   // 読み出したデータ
+    logic [31:0]    DOUT2;  // V9990 Pro: la segunda palabra (lectura de 64 bits del bitmap a 256 colores en B5/B6)
 
     modport VDP (
-                    input   REQ, ACK, DOUT,
+                    input   REQ, ACK, DOUT, DOUT2,
                     output  ADDR
                 );
     modport RAM (
-                    output  REQ, ACK, DOUT,
+                    output  REQ, ACK, DOUT, DOUT2,
                     input   ADDR
                 );
 endinterface
@@ -130,7 +134,8 @@ module T9990_URB_RAM_VC (
     input wire [1:0]        DSPM,
     T9990_VC_MEM_IF.VDP     VC_MEM,
     T9990_CPU_MEM_IF.RAM    CPU_MEM,
-    T9990_CMD_MEM_IF.RAM    CMD_MEM
+    T9990_CMD_MEM_IF.RAM    CMD_MEM,
+    T9990_CMD_MEM_IF.RAM    EXT_MEM         // V9990 Pro: el coprocesador (v9990/pro), detras de la CPU y del blitter
 );
 /*
     logic prev_cpu_we_n;
@@ -168,9 +173,10 @@ module T9990_URB_RAM_VC (
         STATE_WAIT_ACK
     } state;
 
-    enum logic[0:0] {
+    enum logic[1:0] {
         SELECT_CPU,
-        SELECT_CMD
+        SELECT_CMD,
+        SELECT_EXT
     } select;
 
     always_ff @(posedge CLK or negedge RESET_n) begin
@@ -178,19 +184,23 @@ module T9990_URB_RAM_VC (
             VC_MEM.OE_n <= 1;
             VC_MEM.WE_n <= 1;
             VC_MEM.ADDR <= 0;
+            VC_MEM.BANK <= 0;
             VC_MEM.DIN  <= 0;
             VC_MEM.DIN_SIZE <= RAM::DIN_SIZE_32;
 
             CPU_MEM.BUSY <= 0;
             CMD_MEM.BUSY <= 0;
+            EXT_MEM.BUSY <= 0;
             CPU_MEM.REQ <= 0;
             CMD_MEM.REQ <= 0;
+            EXT_MEM.REQ <= 0;
             state <= STATE_IDLE;
             select <= SELECT_CPU;
         end
         else if(state == STATE_IDLE && !VC_MEM.REQ) begin
             CPU_MEM.REQ <= 0;
             CMD_MEM.REQ <= 0;
+            EXT_MEM.REQ <= 0;
         end
         else if(state == STATE_IDLE && VC_MEM.REQ) begin
             if(!CPU_MEM.WE_n || !CPU_MEM.OE_n) begin
@@ -202,12 +212,14 @@ module T9990_URB_RAM_VC (
                 VC_MEM.OE_n <= CPU_MEM.OE_n;
                 VC_MEM.WE_n <= CPU_MEM.WE_n;
                 VC_MEM.ADDR <= CPU_MEM.ADDR;
+                VC_MEM.BANK <= CPU_MEM.BANK;
                 VC_MEM.DIN  <= {CPU_MEM.DIN,CPU_MEM.DIN,CPU_MEM.DIN,CPU_MEM.DIN};
                 VC_MEM.DIN_SIZE <= RAM::DIN_SIZE_8;
                 VC_MEM.ADDR_MODE <= DSPM;
 
                 CPU_MEM.REQ <= 0;
                 CMD_MEM.REQ <= 0;
+                EXT_MEM.REQ <= 0;
             end
             else if(!CMD_MEM.WE_n || !CMD_MEM.OE_n) begin
                 state <= STATE_WAIT_ACK;
@@ -218,16 +230,37 @@ module T9990_URB_RAM_VC (
                 VC_MEM.OE_n <= CMD_MEM.OE_n;
                 VC_MEM.WE_n <= CMD_MEM.WE_n;
                 VC_MEM.ADDR <= CMD_MEM.ADDR;
+                VC_MEM.BANK <= CMD_MEM.BANK;
                 VC_MEM.DIN  <= CMD_MEM.DIN;
                 VC_MEM.DIN_SIZE <= CMD_MEM.DIN_SIZE;
                 VC_MEM.ADDR_MODE <= CMD_MEM.ADDR_MODE;
 
                 CPU_MEM.REQ <= 0;
                 CMD_MEM.REQ <= 0;
+                EXT_MEM.REQ <= 0;
+            end
+            else if(!EXT_MEM.WE_n || !EXT_MEM.OE_n) begin
+                state <= STATE_WAIT_ACK;
+                select <= SELECT_EXT;
+
+                EXT_MEM.BUSY <= 1;
+
+                VC_MEM.OE_n <= EXT_MEM.OE_n;
+                VC_MEM.WE_n <= EXT_MEM.WE_n;
+                VC_MEM.ADDR <= EXT_MEM.ADDR;
+                VC_MEM.BANK <= EXT_MEM.BANK;
+                VC_MEM.DIN  <= EXT_MEM.DIN;
+                VC_MEM.DIN_SIZE <= EXT_MEM.DIN_SIZE;
+                VC_MEM.ADDR_MODE <= EXT_MEM.ADDR_MODE;
+
+                CPU_MEM.REQ <= 0;
+                CMD_MEM.REQ <= 0;
+                EXT_MEM.REQ <= 0;
             end
             else begin
                 CPU_MEM.REQ <= 1;
                 CMD_MEM.REQ <= 1;
+                EXT_MEM.REQ <= 1;
             end
         end
         else if(state == STATE_WAIT_ACK && VC_MEM.ACK) begin
@@ -236,14 +269,18 @@ module T9990_URB_RAM_VC (
             case (select)
                 SELECT_CPU: CPU_MEM.DOUT <= VC_MEM.DOUT[7:0];
                 SELECT_CMD: CMD_MEM.DOUT <= VC_MEM.DOUT;
+                SELECT_EXT: EXT_MEM.DOUT <= VC_MEM.DOUT;
+                default: ;
             endcase
 
             CPU_MEM.BUSY <= 0;
             CMD_MEM.BUSY <= 0;
+            EXT_MEM.BUSY <= 0;
 
             VC_MEM.OE_n <= 1;
             VC_MEM.WE_n <= 1;
             VC_MEM.ADDR <= 0;
+            VC_MEM.BANK <= 0;
             VC_MEM.DIN  <= 0;
             VC_MEM.DIN_SIZE <= RAM::DIN_SIZE_32;
         end
@@ -262,10 +299,12 @@ module T9990_RAM (
     output reg              RAM_OE_n,
     output reg              RAM_WE_n,
     output reg              RAM_RFSH_n,
-    output reg [18:0]       RAM_ADDR,
+    output wire [20:0]      RAM_ADDR,           // V9990 Pro: {banco, direccion}; el banco solo en los accesos de la CPU y del blitter
     output reg [31:0]       RAM_DIN,
     output reg [2:0]        RAM_DIN_SIZE,
     input wire [31:0]       RAM_DOUT,
+    input wire [31:0]       RAM_DOUT2,          // V9990 Pro: la segunda palabra de DIN_SIZE_64
+    input wire              PRO_B8,             // V9990 Pro: B5/B6 a 256 colores (el bitmap lee 64 bits)
     input wire              RAM_ACK_n,
 
     output reg              VMREQ_n,
@@ -280,13 +319,20 @@ module T9990_RAM (
     T9990_VDP_MEM_IF.RAM    SP_MEM,
     T9990_VDP_MEM_IF.RAM    BP_MEM,
     T9990_VDP_MEM_IF.RAM    PA_MEM,
-    T9990_VDP_MEM_IF.RAM    PB_MEM
+    T9990_VDP_MEM_IF.RAM    PB_MEM,
+    input  wire [1:0]       BP_BANK         // V9990 Pro Escritorio: el banco de la lectura del bitmap (ventanas)
 );
     wire [18:0] addr = timing_state == T9990_MEM_CONNECT::RAM_VC ? VC_MEM.ADDR :
                        timing_state == T9990_MEM_CONNECT::RAM_SP ? SP_MEM.ADDR :
                        timing_state == T9990_MEM_CONNECT::RAM_BP ? BP_MEM.ADDR :
                        timing_state == T9990_MEM_CONNECT::RAM_PA ? PA_MEM.ADDR :
                        timing_state == T9990_MEM_CONNECT::RAM_PB ? PB_MEM.ADDR : 0;
+
+    // V9990 Pro: la direccion de 19 bits de siempre y el banco (VC_MEM.BANK en los accesos de la CPU y el
+    // blitter; la imagen, los sprites y los patrones, siempre el banco 0)
+    logic [18:0] ram_a19;
+    logic [1:0]  ram_bank;
+    assign RAM_ADDR = {ram_bank, ram_a19};
 
     wire [2:0] dsize = timing_state == T9990_MEM_CONNECT::RAM_VC ? VC_MEM.DIN_SIZE : RAM::DIN_SIZE_32;
 
@@ -334,7 +380,8 @@ module T9990_RAM (
     always_ff @(posedge CLK or negedge RESET_n) begin
         if(!RESET_n) begin
             state <= STATE_WAIT_REQ;
-            RAM_ADDR <= 0;
+            ram_a19 <= 0;
+            ram_bank <= 0;
             RAM_OE_n <= 1;
             RAM_WE_n <= 1;
             RAM_RFSH_n <= 1;
@@ -360,6 +407,9 @@ module T9990_RAM (
                     T9990_MEM_CONNECT::RAM_RF:   state <= STATE_WAIT_ACK;
                 endcase
 
+                ram_bank <= (timing_state == T9990_MEM_CONNECT::RAM_VC) ? VC_MEM.BANK :
+                            (timing_state == T9990_MEM_CONNECT::RAM_BP) ? BP_BANK : 2'b00;
+
                 // memory address mapping
                 //
                 // SDRAM    P2,Bx   P1      V9990 VRAM
@@ -375,21 +425,24 @@ module T9990_RAM (
 
                 if(dspm[1]) begin
                     // Bx
-                    RAM_ADDR <= addr;
+                    ram_a19 <= addr;
                 end
                 else if(dspm[0]) begin
                     // P2
-                    //RAM_ADDR <= addr;
-                    if(is_P2_PGT)       RAM_ADDR <= addr;                                                     // PGT (00000h~77FFFh)
-                    else if(is_P2_SPAT) RAM_ADDR <= {addr[17:16], 1'b1, addr[14:0], 1'b0};                    // SPAT(78000h~7BFFFh) -> 3C000h~3FFFFh, VRAM0
-                    else                RAM_ADDR <= {addr[17:0], (dsize == RAM::DIN_SIZE_8) ? 1'b1 : 1'b0};   // PNT (7C000h~7FFFFh) -> 3C000h~3FFFFh, VRAM1
+                    //ram_a19 <= addr;
+                    if(is_P2_PGT)       ram_a19 <= addr;                                                     // PGT (00000h~77FFFh)
+                    else if(is_P2_SPAT) ram_a19 <= {addr[17:16], 1'b1, addr[14:0], 1'b0};                    // SPAT(78000h~7BFFFh) -> 3C000h~3FFFFh, VRAM0
+                    else                ram_a19 <= {addr[17:0], (dsize == RAM::DIN_SIZE_8) ? 1'b1 : 1'b0};   // PNT (7C000h~7FFFFh) -> 3C000h~3FFFFh, VRAM1
                 end
                 else begin
                     // P1
-                    RAM_ADDR <= {addr[17:0], (VC_MEM.DIN_SIZE == RAM::DIN_SIZE_8) ? addr[18] : 1'b0};
+                    ram_a19 <= {addr[17:0], (VC_MEM.DIN_SIZE == RAM::DIN_SIZE_8) ? addr[18] : 1'b0};
                 end
 
-                if(dsize != RAM::DIN_SIZE_32) begin
+                if(timing_state == T9990_MEM_CONNECT::RAM_BP && PRO_B8) begin
+                    RAM_DIN_SIZE <= RAM::DIN_SIZE_64;       // V9990 Pro: dos palabras por lectura
+                end
+                else if(dsize != RAM::DIN_SIZE_32) begin
                     RAM_DIN_SIZE <= dsize;
                 end
                 else if(dspm[1]) begin
@@ -469,7 +522,7 @@ module T9990_RAM (
             else begin
                 state <= STATE_WAIT_REQ;
 
-                RAM_ADDR <= RAM_ADDR;
+                ram_a19 <= RAM_ADDR;
                 RAM_OE_n <= 1;
                 RAM_WE_n <= 1;
                 RAM_RFSH_n <= 1;
@@ -491,7 +544,7 @@ module T9990_RAM (
             if(!RAM_ACK_n) begin
                 state <= STATE_WAIT_BUSY;
 
-                RAM_ADDR <= RAM_ADDR;
+                ram_a19 <= RAM_ADDR;
                 RAM_OE_n <= 1;
                 RAM_WE_n <= 1;
                 RAM_RFSH_n <= 1;
@@ -511,7 +564,7 @@ module T9990_RAM (
             else begin
                 state <= STATE_WAIT_ACK;
 
-                RAM_ADDR <= RAM_ADDR;
+                ram_a19 <= RAM_ADDR;
                 RAM_OE_n <= RAM_OE_n;
                 RAM_WE_n <= RAM_WE_n;
                 RAM_RFSH_n <= RAM_RFSH_n;
@@ -533,7 +586,7 @@ module T9990_RAM (
             if(RAM_ACK_n) begin
                 state <= STATE_WAIT_REQ;
 
-                RAM_ADDR <= RAM_ADDR;
+                ram_a19 <= RAM_ADDR;
                 RAM_OE_n <= 1;
                 RAM_WE_n <= 1;
                 RAM_RFSH_n <= 1;
@@ -551,6 +604,7 @@ module T9990_RAM (
                 if(ack[ACK_VC]) VC_MEM.DOUT <= RAM_DOUT;
                 if(ack[ACK_SP]) SP_MEM.DOUT <= RAM_DOUT;
                 if(ack[ACK_BP]) BP_MEM.DOUT <= RAM_DOUT;
+                if(ack[ACK_BP]) BP_MEM.DOUT2 <= RAM_DOUT2;
                 if(ack[ACK_PA]) PA_MEM.DOUT <= RAM_DOUT;
                 if(ack[ACK_PB]) PB_MEM.DOUT <= RAM_DOUT;
 
@@ -559,7 +613,7 @@ module T9990_RAM (
             else begin
                 state <= STATE_WAIT_BUSY;
 
-                RAM_ADDR <= RAM_ADDR;
+                ram_a19 <= RAM_ADDR;
                 RAM_OE_n <= 1;
                 RAM_WE_n <= 1;
                 RAM_RFSH_n <= 1;

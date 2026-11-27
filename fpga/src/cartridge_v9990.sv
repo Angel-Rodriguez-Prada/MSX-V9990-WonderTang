@@ -46,7 +46,8 @@ module CARTRIDGE_V9990 #(
     BUS_IF.CARTRIDGE        Bus,
     RAM_IF.HOST             Ram,
     UMA_IF.CLK              UmaClock,
-    VIDEO_IF.OUT            Video
+    VIDEO_IF.OUT            Video,
+    output  wire [39:0]     PRO_CAPA        // V9990 Pro (fase 5): la capa transparente (t9990_port.sv)
 );
     /***************************************************************
      * MSXバス
@@ -156,8 +157,8 @@ module CARTRIDGE_V9990 #(
     logic dclk_en;
     logic [2:0] reso;
     logic pal;
-    logic [18:0] addr;
-    assign Ram.ADDR = {5'b00000, addr};
+    logic [20:0] addr;      // V9990 Pro: bits 20-19 el banco (0 sin la Pro): el UMA suma RAM_ADDR_VRAM y da la
+    assign Ram.ADDR = {3'b000, addr};   // vuelta a los 8 MB, asi que los bancos 1-3 caen en 000000h, 080000h y 100000h
     // V9990TANG (fusion): los parametros del core los fija cada configuracion
     // (fpga/config/<cfg>.sv; ENABLE_R16 y ENABLE_CURSOR_EOR son palancas de
     // la puerta de la MegaRAM). PAL vale 1 mientras el cuadro en curso es el
@@ -192,6 +193,7 @@ module CARTRIDGE_V9990 #(
         .RAM_DIN(Ram.DIN),
         .RAM_DIN_SIZE(Ram.DIN_SIZE),
         .RAM_DOUT(Ram.DOUT),
+        .RAM_DOUT2(Ram.DOUT2),      // V9990 Pro: 256 colores en B5/B6
         .RAM_ACK_n(Ram.ACK_n),
 
         .HS(hs),
@@ -205,7 +207,8 @@ module CARTRIDGE_V9990 #(
         .HSCN(Video.HSCAN),
         .IL(Video.INTERLACE),
         .EO(Video.FIELD),
-        .PAL(pal)
+        .PAL(pal),
+        .PRO_CAPA
     );
 
     /***************************************************************

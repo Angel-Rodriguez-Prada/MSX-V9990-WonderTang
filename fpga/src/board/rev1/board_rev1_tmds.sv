@@ -61,7 +61,8 @@ module BOARD_REV1_TMDS_OUT #(
     parameter           H_SYNC = 62,
     parameter           H_BACKPORCH = 7,
     parameter           HSCN_SALIDA = 0,        // V9990B6: ver VIDEO_UPSCAN (2 = B: 640x480 nativo en B5/B6)
-    parameter           TEXTO = 0               // V9990B6: 1 = el texto del MSX encima (MSX_TEXTO, msx_texto.sv)
+    parameter           TEXTO = 0,              // V9990B6: 1 = el texto del MSX encima (MSX_TEXTO, msx_texto.sv)
+    parameter           CAPA = 0                // V9990 Pro (fase 5): 1 = la capa transparente encima (PRO_CAPA, pro_capa.sv)
 )(
     input  wire         RESET_n,
     VIDEO_IF.IN         IN,
@@ -77,7 +78,11 @@ module BOARD_REV1_TMDS_OUT #(
     // V9990B6: el texto del MSX (solo con TEXTO = 1; si no, sin conectar)
     output wire [13:0]  TX_VRAM_A,
     input  wire [7:0]   TX_VRAM_D,
-    input  wire [255:0] TX_SOMBRA       // registros de MSX_VDP_SOMBRA, empaquetados en el top
+    input wire [255:0] TX_SOMBRA,      // registros de MSX_VDP_SOMBRA, empaquetados en el top
+
+    // V9990 Pro (fase 5): escrituras de la capa transparente (CLK_BASE; ver t9990_port.sv)
+    input wire          CAPA_CLK,
+    input wire [39:0]   CAPA_IN
 );
     /***************************************************************
      * 
@@ -255,9 +260,46 @@ module BOARD_REV1_TMDS_OUT #(
         assign tx_b = 0;
     end
     endgenerate
-    wire [7:0] out_r = tx_en ? tx_r : delay_r[DLY_COUNT-1];
-    wire [7:0] out_g = tx_en ? tx_g : delay_g[DLY_COUNT-1];
-    wire [7:0] out_b = tx_en ? tx_b : delay_b[DLY_COUNT-1];
+    /***************************************************************
+     * V9990 Pro (fase 5): la capa transparente encima de todo (CAPA = 1),
+     * con la misma posicion y el mismo retraso que el texto del MSX
+     ***************************************************************/
+    logic       cp_en;
+    logic [7:0] cp_r, cp_g, cp_b;
+    generate if(CAPA) begin : g_capa
+        wire signed [11:0] cp_h = $signed({2'b00, h_cnt}) - $signed({2'b00, h_de_start});
+        wire signed [11:0] cp_v = $signed({2'b00, v_cnt}) - $signed({2'b00, v_de_start});
+        wire cp_vsync = (v_cnt == 10'd0) && (h_cnt == 10'd0);
+        PRO_CAPA u_capa (
+            .CLK_W      (CAPA_CLK),
+            .W_EN       (CAPA_IN[22]),
+            .W_A        (CAPA_IN[21:8]),
+            .W_D        (CAPA_IN[7:0]),
+            .CTL        (CAPA_IN[30:23]),
+            .ARRIBA     (CAPA_IN[35:31]),
+            .CLK        (CLK_P),
+            .RESET_n    (TMDS_READY),
+            .VSYNC      (cp_vsync),
+            .H          (cp_h),
+            .V          (cp_v),
+            .ANCHO      (hscn_b ? 11'd640 : 11'(H_ACTIVE)),
+            .ALTO       (frame_pal ? 11'(V_ACTIVE_PAL) : 11'(V_ACTIVE)),
+            .EN         (cp_en),
+            .OR         (cp_r),
+            .OG         (cp_g),
+            .OB         (cp_b)
+        );
+    end
+    else begin : g_sin_capa
+        assign cp_en = 0;
+        assign cp_r = 0;
+        assign cp_g = 0;
+        assign cp_b = 0;
+    end
+    endgenerate
+    wire [7:0] out_r = cp_en ? cp_r : tx_en ? tx_r : delay_r[DLY_COUNT-1];
+    wire [7:0] out_g = cp_en ? cp_g : tx_en ? tx_g : delay_g[DLY_COUNT-1];
+    wire [7:0] out_b = cp_en ? cp_b : tx_en ? tx_b : delay_b[DLY_COUNT-1];
 
     DVI_TX_Top DVI_TX_Top_inst
     (

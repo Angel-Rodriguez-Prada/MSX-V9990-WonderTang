@@ -131,7 +131,7 @@ module T9990_COLOR_DECODE (
         //
         else if(REG.CLRM == T9990_REG::CLRM_8BPP) begin
             if(DCLK_EN) OUT <= {
-                                bd8[7:0] == 0 ? 1'b1 : 1'b0,
+                                1'b0,   // 25-11-2026: el byte 0 es negro, no transparente (manual p. 18, 26)
                                 bd8[7:5], bd8[7:6],
                                 bd8[4:2], bd8[4:3],
                                 bd8[1:0], bd8[1:0], bd8[1] | bd8[0]

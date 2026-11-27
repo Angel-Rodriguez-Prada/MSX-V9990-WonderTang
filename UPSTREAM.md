@@ -6,7 +6,10 @@ Sale de **[V9990TANG](https://github.com/Papipapito/V9990TANG)** de Papipapito (
 su commit `312e2691fe61a64373bebfea5a13d84f5693a021` (13-11-2026, la 0.3beta), más el trabajo de
 Angel Rodríguez Prada (V9990B6): B5/B6 y la salida a 640×480, el texto del MSX por el HDMI
 (`fpga/src/peripheral/video/msx_texto.sv`, `fpga/config/v9990_texto_b.sv`), los arreglos de P2 y
-PSET/ADVANCE en el tiny9990 y los programas de prueba de `msx/`. Es un repositorio nuevo, sin la
+PSET/ADVANCE en el tiny9990, la revisión del tiny9990 contra el manual de Yamaha (desde la 0.5), la
+V9990 Pro Escritorio (desde la 0.5: `fpga/v9990/pro/`, `fpga/src/peripheral/video/pro_capa.sv`,
+`fpga/config/v9990_pro_b.sv`, con licencia MIT los dos primeros) y los programas de prueba de
+`msx/`. Es un repositorio nuevo, sin la
 historia de V9990TANG; el resto de este fichero es el `UPSTREAM.md` de V9990TANG (de dónde sale cada
 fichero de tnCart y tnCartWonder), con las secciones de lo quitado marcadas.
 
