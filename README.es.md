@@ -5,10 +5,13 @@
 Un cartucho **V9990** (el chip del GFX9000) para MSX, en la **WonderTANG 2.00b/2.02b** (Tang
 Nano 20K). Se pincha en una ranura del MSX y saca la imagen del V9990 por el **HDMI** de la Tang.
 
+> **Para programarla:** toda la documentación técnica (puertos, registros, modos, blitter y las
+> funciones de la Pro Escritorio) está en la guía **[Programar la V9990](http://msxclub.es/guias/programar-v9990)**, en msxclub.es.
+
 ## Por qué existe
 
 Este proyecto nace de una necesidad concreta: buscar una **tarjeta con más resolución para
-ARdesk**, el escritorio gráfico para MSX2 ([www.msxclub.es](https://www.msxclub.es)). Un escritorio con ventanas, menús y letras pide más
+ARdesk**, el escritorio gráfico para MSX2 ([www.msxclub.es](http://msxclub.es)). Un escritorio con ventanas, menús y letras pide más
 puntos de los que da el VDP del MSX2, y el V9990 tiene los modos **B5 y B6** (640×400 y 640×480),
 justo los que hacen falta.
 
@@ -131,6 +134,10 @@ placa. Las de Nextor no se incluyen (ver [`UPSTREAM.md`](UPSTREAM.md)).
 
 ## Documentación
 
+**[Programar la V9990](http://msxclub.es/guias/programar-v9990)** (msxclub.es): la guía para programar las tres
+variantes: puertos, registros, modos, paleta, VRAM, blitter, interrupciones y la Pro Escritorio con sus
+registros extendidos.
+
 **[`DIFERENCIAS.md`](DIFERENCIAS.md)**: en qué se parece y en qué no al V9990 de Yamaha, y
 qué se ha arreglado respecto al tiny9990 y a V9990TANG, con el estado de cada punto.
 
@@ -157,7 +164,7 @@ Este proyecto se apoya en el trabajo de otros, en este orden:
 3. **[V9990TANG](https://github.com/Papipapito/V9990TANG)**, de **Papipapito**: el cartucho «solo
    V9990» para la WonderTANG, con el bus del slot reforzado, PAL, refresco de la SDRAM, la puerta
    de tiempos y los bancos de simulación; con arreglos del núcleo tomados del **MSXimus Z**.
-4. **Este proyecto**, de **Angel Rodríguez Prada** ([www.msxclub.es](https://www.msxclub.es)): B5/B6 y la salida a 640×480, el texto del MSX
+4. **Este proyecto**, de **Angel Rodríguez Prada** ([www.msxclub.es](http://msxclub.es)): B5/B6 y la salida a 640×480, el texto del MSX
    por el HDMI, la revisión contra el manual de Yamaha, la V9990 Pro Escritorio, los programas de
    prueba y las pruebas en un MSX real.
 

@@ -5,10 +5,13 @@ English version · **[Versión en español](README.es.md)** (the reference versi
 A **V9990** cartridge (the chip of the GFX9000) for MSX, on the **WonderTANG 2.00b/2.02b** (Tang
 Nano 20K). It plugs into an MSX slot and outputs the V9990 picture through the Tang's **HDMI**.
 
+> **To program it:** all the technical documentation (ports, registers, modes, blitter and the Pro
+> Desktop functions) is in the guide **[Programming the V9990](http://msxclub.es/en/guias/programar-v9990)**, on msxclub.es.
+
 ## Why it exists
 
 This project was born from a concrete need: finding a **higher-resolution graphics card for
-ARdesk**, the graphical desktop for the MSX2 ([www.msxclub.es](https://www.msxclub.es)). A desktop with windows, menus and text needs more
+ARdesk**, the graphical desktop for the MSX2 ([www.msxclub.es](http://msxclub.es)). A desktop with windows, menus and text needs more
 pixels than the MSX2 VDP can give, and the V9990 has the **B5 and B6** modes (640×400 and
 640×480), exactly the ones needed.
 
@@ -134,6 +137,10 @@ Nextor ones are not included (see [`UPSTREAM.md`](UPSTREAM.md), Spanish).
 
 ## Documentation
 
+**[Programming the V9990](http://msxclub.es/en/guias/programar-v9990)** (msxclub.es): the guide to programming the three
+variants: ports, registers, modes, palette, VRAM, blitter, interrupts and the Pro Desktop with its
+extended registers.
+
 **[`DIFFERENCES.md`](DIFFERENCES.md)**: how it is like and unlike Yamaha's V9990, and what has
 been fixed compared with tiny9990 and V9990TANG, with the status of each point.
 
@@ -160,7 +167,7 @@ This project builds on the work of others, in this order:
 3. **[V9990TANG](https://github.com/Papipapito/V9990TANG)**, by **Papipapito**: the "V9990 only"
    cartridge for the WonderTANG, with a hardened slot bus, PAL, SDRAM refresh, the timing gate and
    the simulation testbenches; with core fixes taken from the **MSXimus Z**.
-4. **This project**, by **Angel Rodríguez Prada** ([www.msxclub.es](https://www.msxclub.es)): B5/B6 and the 640×480 output, the MSX text on the
+4. **This project**, by **Angel Rodríguez Prada** ([www.msxclub.es](http://msxclub.es)): B5/B6 and the 640×480 output, the MSX text on the
    HDMI, the check against Yamaha's manual, the V9990 Pro Desktop, the test programs and the tests
    on a real MSX.
 
