@@ -8,7 +8,7 @@ English version · **[Versión en español](LEEME.md)** (the reference version)
   games.
 - **V9990 Standard + Text** (*Estándar + Texto*): the same, plus the MSX text screen on the same
   HDMI monitor.
-- **V9990 Pro Desktop** (*Pro Escritorio*): for ARdesk and programs written for the Pro. **It has no
+- **V9990 Pro Desktop** (*Pro Escritorio*): for ARdesk ([www.msxclub.es](https://www.msxclub.es)) and programs written for the Pro. **It has no
   P1 or P2**: GFX9000 games that use those modes do not work with it.
 
 Only one is flashed at a time; to change, flash another one over it.

@@ -6,7 +6,7 @@
 
 - **V9990 Estándar**: si quieres un GFX9000 con alta resolución, para su software y sus juegos.
 - **V9990 Estándar + Texto**: lo mismo, y además el texto del MSX en el mismo monitor HDMI.
-- **V9990 Pro Escritorio**: para ARdesk y los programas hechos para la Pro. **No tiene P1 ni
+- **V9990 Pro Escritorio**: para ARdesk ([www.msxclub.es](https://www.msxclub.es)) y los programas hechos para la Pro. **No tiene P1 ni
   P2**: los juegos del GFX9000 que usan esos modos no funcionan con ella.
 
 Se graba solo una; para cambiar, se graba otra encima.
