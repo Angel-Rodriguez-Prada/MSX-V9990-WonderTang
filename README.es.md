@@ -73,8 +73,8 @@ funcionan con esta variante; para ellos está la Estándar. Tras el desbloqueo a
 - **16 ventanas por hardware**: mover, subir o cerrar una ventana es cambiar unos registros, sin
   repintar lo que había debajo.
 
-`PROTEST.COM` las prueba una a una; cómo se usan, en la guía
-[Programar la V9990](http://msxclub.es/guias/programar-v9990).
+`PROTEST.COM` las prueba una a una, y su fuente ([`msx/protest.asm`](msx/protest.asm)) es por ahora
+el ejemplo de cómo se usan.
 
 ## Estado (27-11-2026): versión 0.5
 
@@ -101,7 +101,7 @@ En resumen: con el MSX apagado y la Tang conectada solo por USB, en **Gowin Prog
 Device (GW2AR-18C) → doble clic en Operation → **External Flash Mode**, **exFlash Erase,Program thru
 GAO-Bridge**, el `.fs`, **Generic Flash**, dirección **0x000000** → Save → Program/Configure.
 
-Programas de prueba para el MSX (en la *release*):
+Programas de prueba para el MSX (en la *release*, y sus fuentes en [`msx/`](msx/)):
 
 | Programa | Qué hace |
 |---|---|
@@ -112,10 +112,32 @@ Programas de prueba para el MSX (en la *release*):
 
 ## Código fuente
 
-Este repositorio tiene lo necesario para usar la tarjeta: los ficheros para grabar (en las
-**Releases**), los programas de prueba, las guías y las notas de cada versión. El código fuente
-(la FPGA, los programas del MSX y los bancos de simulación) está en un repositorio privado, por
-invitación. Si quieres colaborar, escribe a través de [www.msxclub.es](http://msxclub.es).
+El código fuente de la 0.5 está en este repositorio: la FPGA, los programas del MSX y los bancos de
+simulación. Puedes estudiarlo, usarlo y modificarlo según su [licencia](LICENSE). Solo pido que
+quien lo aproveche conserve los avisos de copyright y mencione a los autores (ver
+[Créditos](#créditos)).
+
+## Compilar
+
+Hace falta el IDE de Gowin (probado con la 1.9.11 Education). Desde `fpga/`:
+
+```
+gw_sh build_v9990_xtal_b.tcl                 # V9990 Estándar
+gw_sh build_v9990_texto_xtal_b.tcl           # V9990 Estándar + Texto
+gw_sh build_v9990_pro_escritorio_xtal_b.tcl  # V9990 Pro Escritorio
+```
+
+Salen en `fpga/impl/pnr/`. La comprobación de tiempos que tiene que pasar cada compilación es
+`tools/check_build.py` (ver [`docs/VERIFICATION.md`](docs/VERIFICATION.md)). La colocación de
+Gowin cambia con cualquier cambio del RTL y la frecuencia queda justa: si una compilación no pasa,
+hay que probar otras opciones de `-place_option` / `-route_option`. Los ficheros de la 0.5 se
+compilaron con `-place_option 0 -route_option 1` (Estándar y Estándar + Texto) y
+`-place_option 2 -route_option 1` (Pro Escritorio); sus informes, en `fpga/reports/v9990_0.5/`.
+`gw_sh` no abre rutas de más de 260 caracteres: clona en una ruta corta.
+Los programas del MSX se compilan con [sjasmplus](https://github.com/z00m128/sjasmplus).
+
+Las configuraciones con MegaRAM de V9990TANG siguen en el código, sin cambios y sin probar en
+placa. Las de Nextor no se incluyen (ver [`UPSTREAM.md`](UPSTREAM.md)).
 
 ## Documentación
 
@@ -125,6 +147,13 @@ registros extendidos.
 
 **[`DIFERENCIAS.md`](DIFERENCIAS.md)**: en qué se parece y en qué no al V9990 de Yamaha, y
 qué se ha arreglado respecto al tiny9990 y a V9990TANG, con el estado de cada punto.
+
+Heredada de V9990TANG y ampliada:
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (bloques, relojes, `.sdc`),
+[`docs/WONDERTANG.md`](docs/WONDERTANG.md) (la placa, pines, LED),
+[`docs/VERIFICATION.md`](docs/VERIFICATION.md) (puerta de cada compilación y bancos de simulación),
+[`docs/notas/`](docs/notas/README.md) (una nota por área) y
+[`docs/changelog.md`](docs/changelog.md).
 
 ## Cómo se ha hecho
 

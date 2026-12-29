@@ -75,8 +75,8 @@ work with this variant; the Standard is for them. Once unlocked it adds:
 - **16 hardware windows**: moving, raising or closing a window means changing a few registers,
   without repainting what was underneath.
 
-`PROTEST.COM` tests them one by one; how to use them, in the guide
-[Programming the V9990](http://msxclub.es/en/guias/programar-v9990).
+`PROTEST.COM` tests them one by one, and its source ([`msx/protest.asm`](msx/protest.asm)) is for
+now the example of how to use them.
 
 ## Status (2026-11-27): version 0.5
 
@@ -104,7 +104,7 @@ Scan Device (GW2AR-18C) → double click on Operation → **External Flash Mode*
 Erase,Program thru GAO-Bridge**, the `.fs`, **Generic Flash**, address **0x000000** → Save →
 Program/Configure.
 
-Test programs for the MSX (in the release):
+Test programs for the MSX (in the release, and their sources in [`msx/`](msx/)):
 
 | Program | What it does |
 |---|---|
@@ -115,10 +115,32 @@ Test programs for the MSX (in the release):
 
 ## Source code
 
-This repository has what you need to use the card: the files to flash (in the **Releases**), the
-test programs, the guides and the notes of each version. The source code (the FPGA, the MSX
-programs and the simulation testbenches) is in a private repository, by invitation. If you want to
-collaborate, get in touch through [www.msxclub.es](http://msxclub.es).
+The source code of version 0.5 is in this repository: the FPGA, the MSX programs and the simulation
+testbenches. You can study it, use it and modify it under its [license](LICENSE). All I ask is that
+anyone who builds on it keeps the copyright notices and mentions the authors (see
+[Credits](#credits)).
+
+## Building
+
+You need the Gowin IDE (tested with 1.9.11 Education). From `fpga/`:
+
+```
+gw_sh build_v9990_xtal_b.tcl                 # V9990 Standard
+gw_sh build_v9990_texto_xtal_b.tcl           # V9990 Standard + Text
+gw_sh build_v9990_pro_escritorio_xtal_b.tcl  # V9990 Pro Desktop
+```
+
+The results go to `fpga/impl/pnr/`. The timing check every build must pass is
+`tools/check_build.py` (see [`docs/VERIFICATION.md`](docs/VERIFICATION.md), Spanish). Gowin's
+placement changes with any RTL change and the frequency margin is tight: if a build does not pass,
+try other `-place_option` / `-route_option` values. The 0.5 files were built with
+`-place_option 0 -route_option 1` (Standard and Standard + Text) and
+`-place_option 2 -route_option 1` (Pro Desktop); their reports are in `fpga/reports/v9990_0.5/`.
+`gw_sh` cannot open paths longer than 260 characters: clone into a short path.
+The MSX programs are built with [sjasmplus](https://github.com/z00m128/sjasmplus).
+
+V9990TANG's MegaRAM configurations are still in the code, unchanged and not tested on a board. The
+Nextor ones are not included (see [`UPSTREAM.md`](UPSTREAM.md), Spanish).
 
 ## Documentation
 
@@ -128,6 +150,13 @@ extended registers.
 
 **[`DIFFERENCES.md`](DIFFERENCES.md)**: how it is like and unlike Yamaha's V9990, and what has
 been fixed compared with tiny9990 and V9990TANG, with the status of each point.
+
+Inherited from V9990TANG and extended, in Spanish:
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (blocks, clocks, `.sdc`),
+[`docs/WONDERTANG.md`](docs/WONDERTANG.md) (the board, pins, LED),
+[`docs/VERIFICATION.md`](docs/VERIFICATION.md) (build gate and simulation testbenches),
+[`docs/notas/`](docs/notas/README.md) (one note per area) and
+[`docs/changelog.md`](docs/changelog.md).
 
 ## How it was made
 

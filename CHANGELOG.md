@@ -8,7 +8,7 @@ Una entrada por versión publicada, la más nueva arriba. Cada versión tiene:
   probado) y los `SHA256SUMS.txt` de los ficheros de la Release.
 
 La historia anterior (V9990TANG 0.1beta-0.3beta, de Papipapito) está en
-[V9990TANG](https://github.com/Papipapito/V9990TANG).
+[`docs/changelog.md`](docs/changelog.md).
 
 ## 0.5 (27-11-2026)
 

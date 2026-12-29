@@ -1,0 +1,136 @@
+# Banco UMA + sdram.sv (fpga/tb/sdram/run.sh), 2026-10-28 08:36
+# arbol: 055c865 v9990_megaram_sync: place 2 / route 2 (125,93 MHz frente a 109,50 con route 1) y su evidencia en reports/fusion   referencia hito 1: 20936e6   2000 us por caso
+# Verilator 5.020 2024-01-01 rev (Debian 5.020-1)
+## 108000 kHz
+idle_standby_108000        new    +MHZ=108000 +CH0=0 +V99=0                    gap 7.445 us (804)     init 2 | INT=269 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | 
+    RESULT: PASA
+v99_108000                 new    +MHZ=108000 +CH0=0 +V99=1                    gap 7.408 us (800)     init 2 | INT=252 CH0=0 CH1=32 ESC=0 | ch1 12..12 perd 0 err 0 | 
+    RESULT: PASA
+z80_358_rfsh_108000        new    +MHZ=108000 +CH0=1 +Z80KHZ=3580 +Z80RFSH=1 +V99=0 gap 7.593 us (820)     init 2 | INT=5 CH0=908 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 4
+    RESULT: PASA
+z80_358_norfsh_108000      new    +MHZ=108000 +CH0=1 +Z80KHZ=3580 +Z80RFSH=0 +V99=0 gap 7.630 us (824)     init 2 | INT=268 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 103
+    RESULT: PASA
+z80_716_rfsh_108000        new    +MHZ=108000 +CH0=1 +Z80KHZ=7160 +Z80RFSH=1 +V99=0 gap 4.445 us (480)     init 2 | INT=0 CH0=1794 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 0
+    RESULT: PASA
+z80_716_norfsh_s1_108000   new    +MHZ=108000 +CH0=1 +Z80KHZ=7160 +Z80RFSH=0 +V99=0 +SEED=1 gap 7.778 us (840)     init 2 | INT=267 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 29
+    RESULT: PASA
+z80_716_norfsh_s2_108000   new    +MHZ=108000 +CH0=1 +Z80KHZ=7160 +Z80RFSH=0 +V99=0 +SEED=2 gap 7.778 us (840)     init 2 | INT=267 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 34
+    RESULT: PASA
+z80_716_norfsh_s3_108000   new    +MHZ=108000 +CH0=1 +Z80KHZ=7160 +Z80RFSH=0 +V99=0 +SEED=3 gap 7.815 us (844)     init 2 | INT=267 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 22
+    RESULT: PASA
+z80_716_norfsh_v99_108000  new    +MHZ=108000 +CH0=1 +Z80KHZ=7160 +Z80RFSH=0 +V99=1 gap 7.778 us (840)     init 2 | INT=252 CH0=0 CH1=32 ESC=0 | ch1 12..12 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 32
+    RESULT: PASA
+full100_s1_108000          new    +MHZ=108000 +CH0=2 +V99=0 +SEED=1            gap 14.668 us (1584)   init 2 | INT=136 CH0=0 CH1=0 ESC=136 | ch1 1000..0 perd 0 err 0 | lat0 15:1 18:10524 38:136
+    RESULT: PASA
+full100_s2_108000          new    +MHZ=108000 +CH0=2 +V99=0 +SEED=2            gap 14.668 us (1584)   init 2 | INT=136 CH0=0 CH1=0 ESC=136 | ch1 1000..0 perd 0 err 0 | lat0 15:1 18:10524 38:136
+    RESULT: PASA
+full100_v99_108000         new    +MHZ=108000 +CH0=2 +V99=1                    gap 14.631 us (1580)   init 2 | INT=126 CH0=0 CH1=32 ESC=126 | ch1 12..12 perd 0 err 0 | lat0 15:1 18:10544 38:126
+    RESULT: PASA
+rw_rfsh_108000             new    +MHZ=108000 +CH0=3 +V99=0                    gap 0.741 us (80)      init 2 | INT=0 CH0=3762 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | ops=3762 rfsh_pedidos=3762 (solo_rfsh=943) err_dato=0
+    RESULT: PASA
+rw_rfsh_v99_108000         new    +MHZ=108000 +CH0=3 +V99=1                    gap 0.741 us (80)      init 2 | INT=0 CH0=3762 CH1=32 ESC=0 | ch1 12..12 perd 0 err 0 | ops=3762 rfsh_pedidos=3762 (solo_rfsh=943) err_dato=0
+    RESULT: PASA
+rw_rfsh_int0_108000        int0   +MHZ=108000 +CH0=3 +V99=0                    gap 0.741 us (80)      init 2 | INT=0 CH0=3762 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | ops=3762 rfsh_pedidos=3762 (solo_rfsh=943) err_dato=0
+    RESULT: PASA
+## controles negativos (se espera que falle la comprobacion indicada) 108000 kHz
+neg_phase0_108000          new    +MHZ=108000 +CH0=0 +V99=1 +PHASE0=1 +NEG=window gap 7.408 us (800)     init 2 | INT=252 CH0=0 CH1=32 ESC=0 | ch1 12..12 perd 0 err 6998 | 
+    RESULT: PASA (el control negativo 'window' falla como se espera)
+    CHECK window   FALLA  (control negativo: se espera FALLA) capturas dentro de la ventana, escrituras conducidas, sin contienda
+    CHECK ch1      FALLA  (informativo en el control) canal 1 sin ranuras perdidas ni datos malos, latencia fija < 20 (12..12)
+neg_int0_gap_108000        int0   +MHZ=108000 +CH0=0 +V99=0 +NEG=gap           gap 1999.741 us (215972) init 2 | INT=0 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | 
+    RESULT: PASA (el control negativo 'gap' falla como se espera)
+    CHECK gap      FALLA  (control negativo: se espera FALLA) intervalo maximo entre AUTO REFRESH 1999.741 us < 15,6 us
+neg_hito1_init_108000      hito1  +MHZ=108000 +CH0=0 +V99=1 +NEG=init          gap 63.338 us (6841)   init 0 | INT=0 CH0=0 CH1=0 ESC=0 | ch1 12..12 perd 0 err 0 | 
+    RESULT: PASA (el control negativo 'init' falla como se espera)
+    CHECK init     FALLA  (control negativo: se espera FALLA) 0 AUTO REFRESH antes del MRS (JEDEC >= 2)
+    CHECK gap      FALLA  (informativo en el control) intervalo maximo entre AUTO REFRESH 63.338 us < 15,6 us
+neg_hito1_gap_108000       hito1  +MHZ=108000 +CH0=1 +Z80KHZ=7160 +Z80RFSH=0 +V99=0 +NEG=gap gap 2000.000 us (216000) init 0 | INT=0 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 0
+    RESULT: PASA (el control negativo 'gap' falla como se espera)
+    CHECK init     FALLA  (informativo en el control) 0 AUTO REFRESH antes del MRS (JEDEC >= 2)
+    CHECK gap      FALLA  (control negativo: se espera FALLA) intervalo maximo entre AUTO REFRESH 2000.000 us < 15,6 us
+neg_hito1_rwrfsh_108000    hito1  +MHZ=108000 +CH0=3 +V99=0 +NEG=rfsh          gap 14.260 us (1540)   init 0 | INT=0 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | ops=5088 rfsh_pedidos=5088 (solo_rfsh=1258) err_dato=0
+    RESULT: PASA (el control negativo 'rfsh' falla como se espera)
+    CHECK init     FALLA  (informativo en el control) 0 AUTO REFRESH antes del MRS (JEDEC >= 2)
+    CHECK rfsh_rw  FALLA  (informativo en el control) el UMA nunca presenta RFSH junto a OE/WE
+    CHECK rfsh     FALLA  (control negativo: se espera FALLA) cada RFSH pedido junto a un R/W sale como AUTO REFRESH (1258 de 5088)
+neg_mut_dout_108000        mut    +MHZ=108000 +CH0=1 +Z80KHZ=7160 +Z80RFSH=0 +V99=1 +NEG=z80 gap 7.778 us (840)     init 2 | INT=252 CH0=0 CH1=32 ESC=0 | ch1 12..12 perd 0 err 0 | tarde 0 captura_max 37 int_tras_captura 32
+    RESULT: PASA (el control negativo 'z80' falla como se espera)
+    CHECK z80      FALLA  (control negativo: se espera FALLA) DOUT estable y correcto en cada /RD (tarde=0)
+neg_mutrw_dout_108000      mutrw  +MHZ=108000 +CH0=3 +V99=1 +NEG=ch0           gap 0.741 us (80)      init 2 | INT=0 CH0=3762 CH1=32 ESC=0 | ch1 12..12 perd 0 err 0 | ops=3762 rfsh_pedidos=3762 (solo_rfsh=943) err_dato=913
+    RESULT: PASA (el control negativo 'ch0' falla como se espera)
+    CHECK ch0      FALLA  (control negativo: se espera FALLA) datos del canal 0 correctos y el handshake avanza (3762 ops)
+neg_slack0_slot_108000     slack0 +MHZ=108000 +CH0=2 +V99=1 +NEG=slot          gap 14.631 us (1580)   init 2 | INT=126 CH0=0 CH1=32 ESC=126 | ch1 12..12 perd 0 err 0 | lat0 15:1 18:10544 38:126
+    RESULT: PASA (el control negativo 'slot' falla como se espera)
+    CHECK slot     FALLA  (control negativo: se espera FALLA) en cada exec_timing la SDRAM ha terminado el acceso anterior (21594 ranuras, 21593 mal)
+neg_slow_slot_108000       slow   +MHZ=108000 +CH0=2 +V99=1 +NEG=slot          gap 14.649 us (1582)   init 2 | INT=126 CH0=0 CH1=32 ESC=126 | ch1 12..12 perd 0 err 4148 | lat0 15:1 18:10544 38:126
+    RESULT: PASA (el control negativo 'slot' falla como se espera)
+    CHECK ch1      FALLA  (informativo en el control) canal 1 sin ranuras perdidas ni datos malos, latencia fija < 20 (12..12)
+    CHECK slot     FALLA  (control negativo: se espera FALLA) en cada exec_timing la SDRAM ha terminado el acceso anterior (21594 ranuras, 16195 mal)
+CANAL1 108000: latencia 12..12 igual que en el hito 1 (12..12): PASA
+## 107386 kHz
+idle_standby_107386        new    +MHZ=107386 +CH0=0 +V99=0                    gap 7.487 us (804)     init 2 | INT=268 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | 
+    RESULT: PASA
+v99_107386                 new    +MHZ=107386 +CH0=0 +V99=1                    gap 7.450 us (800)     init 2 | INT=251 CH0=0 CH1=32 ESC=0 | ch1 12..12 perd 0 err 0 | 
+    RESULT: PASA
+z80_358_rfsh_107386        new    +MHZ=107386 +CH0=1 +Z80KHZ=3580 +Z80RFSH=1 +V99=0 gap 7.636 us (820)     init 2 | INT=5 CH0=908 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 4
+    RESULT: PASA
+z80_358_norfsh_107386      new    +MHZ=107386 +CH0=1 +Z80KHZ=3580 +Z80RFSH=0 +V99=0 gap 7.636 us (820)     init 2 | INT=267 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 115
+    RESULT: PASA
+z80_716_rfsh_107386        new    +MHZ=107386 +CH0=1 +Z80KHZ=7160 +Z80RFSH=1 +V99=0 gap 4.470 us (480)     init 2 | INT=0 CH0=1794 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 0
+    RESULT: PASA
+z80_716_norfsh_s1_107386   new    +MHZ=107386 +CH0=1 +Z80KHZ=7160 +Z80RFSH=0 +V99=0 +SEED=1 gap 7.822 us (840)     init 2 | INT=265 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 26
+    RESULT: PASA
+z80_716_norfsh_s2_107386   new    +MHZ=107386 +CH0=1 +Z80KHZ=7160 +Z80RFSH=0 +V99=0 +SEED=2 gap 7.822 us (840)     init 2 | INT=265 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 28
+    RESULT: PASA
+z80_716_norfsh_s3_107386   new    +MHZ=107386 +CH0=1 +Z80KHZ=7160 +Z80RFSH=0 +V99=0 +SEED=3 gap 7.859 us (844)     init 2 | INT=266 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 27
+    RESULT: PASA
+z80_716_norfsh_v99_107386  new    +MHZ=107386 +CH0=1 +Z80KHZ=7160 +Z80RFSH=0 +V99=1 gap 7.822 us (840)     init 2 | INT=251 CH0=0 CH1=32 ESC=0 | ch1 12..12 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 31
+    RESULT: PASA
+full100_s1_107386          new    +MHZ=107386 +CH0=2 +V99=0 +SEED=1            gap 14.750 us (1584)   init 2 | INT=135 CH0=0 CH1=0 ESC=135 | ch1 1000..0 perd 0 err 0 | lat0 15:1 18:10465 38:135
+    RESULT: PASA
+full100_s2_107386          new    +MHZ=107386 +CH0=2 +V99=0 +SEED=2            gap 14.750 us (1584)   init 2 | INT=135 CH0=0 CH1=0 ESC=135 | ch1 1000..0 perd 0 err 0 | lat0 15:1 18:10465 38:135
+    RESULT: PASA
+full100_v99_107386         new    +MHZ=107386 +CH0=2 +V99=1                    gap 14.713 us (1580)   init 2 | INT=125 CH0=0 CH1=32 ESC=125 | ch1 12..12 perd 0 err 0 | lat0 15:1 18:10485 38:125
+    RESULT: PASA
+rw_rfsh_107386             new    +MHZ=107386 +CH0=3 +V99=0                    gap 0.745 us (80)      init 2 | INT=0 CH0=3742 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | ops=3742 rfsh_pedidos=3742 (solo_rfsh=938) err_dato=0
+    RESULT: PASA
+rw_rfsh_v99_107386         new    +MHZ=107386 +CH0=3 +V99=1                    gap 0.745 us (80)      init 2 | INT=0 CH0=3742 CH1=32 ESC=0 | ch1 12..12 perd 0 err 0 | ops=3742 rfsh_pedidos=3742 (solo_rfsh=938) err_dato=0
+    RESULT: PASA
+rw_rfsh_int0_107386        int0   +MHZ=107386 +CH0=3 +V99=0                    gap 0.745 us (80)      init 2 | INT=0 CH0=3742 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | ops=3742 rfsh_pedidos=3742 (solo_rfsh=938) err_dato=0
+    RESULT: PASA
+## controles negativos (se espera que falle la comprobacion indicada) 107386 kHz
+neg_phase0_107386          new    +MHZ=107386 +CH0=0 +V99=1 +PHASE0=1 +NEG=window gap 7.450 us (800)     init 2 | INT=251 CH0=0 CH1=32 ESC=0 | ch1 12..12 perd 0 err 6959 | 
+    RESULT: PASA (el control negativo 'window' falla como se espera)
+    CHECK window   FALLA  (control negativo: se espera FALLA) capturas dentro de la ventana, escrituras conducidas, sin contienda
+    CHECK ch1      FALLA  (informativo en el control) canal 1 sin ranuras perdidas ni datos malos, latencia fija < 20 (12..12)
+neg_int0_gap_107386        int0   +MHZ=107386 +CH0=0 +V99=0 +NEG=gap           gap 1999.739 us (214744) init 2 | INT=0 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | 
+    RESULT: PASA (el control negativo 'gap' falla como se espera)
+    CHECK gap      FALLA  (control negativo: se espera FALLA) intervalo maximo entre AUTO REFRESH 1999.739 us < 15,6 us
+neg_hito1_init_107386      hito1  +MHZ=107386 +CH0=0 +V99=1 +NEG=init          gap 63.694 us (6840)   init 0 | INT=0 CH0=0 CH1=0 ESC=0 | ch1 12..12 perd 0 err 0 | 
+    RESULT: PASA (el control negativo 'init' falla como se espera)
+    CHECK init     FALLA  (control negativo: se espera FALLA) 0 AUTO REFRESH antes del MRS (JEDEC >= 2)
+    CHECK gap      FALLA  (informativo en el control) intervalo maximo entre AUTO REFRESH 63.694 us < 15,6 us
+neg_hito1_gap_107386       hito1  +MHZ=107386 +CH0=1 +Z80KHZ=7160 +Z80RFSH=0 +V99=0 +NEG=gap gap 2000.000 us (214772) init 0 | INT=0 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | tarde 0 captura_max 30 int_tras_captura 0
+    RESULT: PASA (el control negativo 'gap' falla como se espera)
+    CHECK init     FALLA  (informativo en el control) 0 AUTO REFRESH antes del MRS (JEDEC >= 2)
+    CHECK gap      FALLA  (control negativo: se espera FALLA) intervalo maximo entre AUTO REFRESH 2000.000 us < 15,6 us
+neg_hito1_rwrfsh_107386    hito1  +MHZ=107386 +CH0=3 +V99=0 +NEG=rfsh          gap 14.340 us (1540)   init 0 | INT=0 CH0=0 CH1=0 ESC=0 | ch1 1000..0 perd 0 err 0 | ops=5059 rfsh_pedidos=5059 (solo_rfsh=1253) err_dato=0
+    RESULT: PASA (el control negativo 'rfsh' falla como se espera)
+    CHECK init     FALLA  (informativo en el control) 0 AUTO REFRESH antes del MRS (JEDEC >= 2)
+    CHECK rfsh_rw  FALLA  (informativo en el control) el UMA nunca presenta RFSH junto a OE/WE
+    CHECK rfsh     FALLA  (control negativo: se espera FALLA) cada RFSH pedido junto a un R/W sale como AUTO REFRESH (1253 de 5059)
+neg_mut_dout_107386        mut    +MHZ=107386 +CH0=1 +Z80KHZ=7160 +Z80RFSH=0 +V99=1 +NEG=z80 gap 7.822 us (840)     init 2 | INT=251 CH0=0 CH1=32 ESC=0 | ch1 12..12 perd 0 err 0 | tarde 0 captura_max 37 int_tras_captura 31
+    RESULT: PASA (el control negativo 'z80' falla como se espera)
+    CHECK z80      FALLA  (control negativo: se espera FALLA) DOUT estable y correcto en cada /RD (tarde=0)
+neg_mutrw_dout_107386      mutrw  +MHZ=107386 +CH0=3 +V99=1 +NEG=ch0           gap 0.745 us (80)      init 2 | INT=0 CH0=3742 CH1=32 ESC=0 | ch1 12..12 perd 0 err 0 | ops=3742 rfsh_pedidos=3742 (solo_rfsh=938) err_dato=906
+    RESULT: PASA (el control negativo 'ch0' falla como se espera)
+    CHECK ch0      FALLA  (control negativo: se espera FALLA) datos del canal 0 correctos y el handshake avanza (3742 ops)
+neg_slack0_slot_107386     slack0 +MHZ=107386 +CH0=2 +V99=1 +NEG=slot          gap 14.713 us (1580)   init 2 | INT=125 CH0=0 CH1=32 ESC=125 | ch1 12..12 perd 0 err 0 | lat0 15:1 18:10485 38:125
+    RESULT: PASA (el control negativo 'slot' falla como se espera)
+    CHECK slot     FALLA  (control negativo: se espera FALLA) en cada exec_timing la SDRAM ha terminado el acceso anterior (21473 ranuras, 21472 mal)
+neg_slow_slot_107386       slow   +MHZ=107386 +CH0=2 +V99=1 +NEG=slot          gap 14.732 us (1582)   init 2 | INT=125 CH0=0 CH1=32 ESC=125 | ch1 12..12 perd 0 err 4125 | lat0 15:1 18:10485 38:125
+    RESULT: PASA (el control negativo 'slot' falla como se espera)
+    CHECK ch1      FALLA  (informativo en el control) canal 1 sin ranuras perdidas ni datos malos, latencia fija < 20 (12..12)
+    CHECK slot     FALLA  (control negativo: se espera FALLA) en cada exec_timing la SDRAM ha terminado el acceso anterior (21473 ranuras, 16104 mal)
+CANAL1 107386: latencia 12..12 igual que en el hito 1 (12..12): PASA
+TOTAL: PASA

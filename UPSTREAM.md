@@ -27,7 +27,7 @@ Este repositorio no es un fork con historia: es una copia de un subconjunto de
 dos proyectos BSD-3, hecha el 22 de octubre de 2026, más los ficheros propios del
 port. Los avisos de copyright de cada fichero copiado se conservan sin cambios.
 Los cambios de cada área sobre los ficheros copiados están en su nota de
-`docs/notas/` del repositorio del código fuente; `git diff` contra el
+`docs/notas/` (ver [el anexo](docs/notas/README.md)); `git diff` contra el
 commit de upstream los enseña todos (ver [Fines de línea](#fines-de-línea)).
 
 ## Proyectos de origen
